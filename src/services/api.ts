@@ -243,6 +243,8 @@ export const api = {
     request<T>(path, { method: 'POST', body }),
   patch: <T>(path: string, body: unknown) =>
     request<T>(path, { method: 'PATCH', body: JSON.stringify(body) }),
+  put: <T>(path: string, body: unknown) =>
+    request<T>(path, { method: 'PUT', body: JSON.stringify(body) }),
   del: (path: string) =>
     request<null>(path, { method: 'DELETE' }),
   /** DELETE that expects a JSON body in the response (soft-delete pattern). */

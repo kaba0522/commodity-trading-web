@@ -133,6 +133,31 @@ function SectionTitle({ children }: { children: ReactNode }) {
   return <div className="form-section-title">{children}</div>;
 }
 
+function FormSection({
+  step,
+  title,
+  subtitle,
+  children,
+}: {
+  step: number;
+  title: string;
+  subtitle: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="listing-form-section">
+      <div className="listing-section-head">
+        <span className="listing-step-num" aria-hidden="true">{step}</span>
+        <div style={{ minWidth: 0 }}>
+          <div className="listing-section-title">{title}</div>
+          <p className="listing-section-sub">{subtitle}</p>
+        </div>
+      </div>
+      <div className="listing-section-body">{children}</div>
+    </section>
+  );
+}
+
 function PlusIcon() {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -317,6 +342,7 @@ export function BulkListingsPage() {
   const [addCategoryId, setAddCategoryId] = useState('');
   const [addCommodityId, setAddCommodityId] = useState('');
   const [addQualityId, setAddQualityId] = useState('');
+  const [addItemName, setAddItemName] = useState('');
   const [addQuantity, setAddQuantity] = useState('');
   const [addWeight, setAddWeight] = useState('');
   const [addPrice, setAddPrice] = useState('');
@@ -341,6 +367,7 @@ export function BulkListingsPage() {
     setAddCategoryId('');
     setAddCommodityId('');
     setAddQualityId('');
+    setAddItemName('');
     setAddQuantity('');
     setAddWeight('');
     setAddPrice('');
@@ -356,6 +383,7 @@ export function BulkListingsPage() {
     setAddOwner(null);
     setAddCommodityId('');
     setAddQualityId('');
+    setAddItemName('');
     setAddError(null);
     setAddSuccess(null);
   };
@@ -367,8 +395,8 @@ export function BulkListingsPage() {
       setAddError('Choose an active seller or buyer to own this listing.');
       return;
     }
-    if (!addCategoryId || !addCommodityId || !addQualityId) {
-      setAddError('Choose a category, commodity, and quality.');
+    if (!addCategoryId || !addCommodityId) {
+      setAddError('Choose a category and commodity.');
       return;
     }
     const quantity = Number(addQuantity.trim());
@@ -380,7 +408,7 @@ export function BulkListingsPage() {
       ownerUserId: addOwnerId,
       categoryId: addCategoryId,
       commodityId: addCommodityId,
-      qualityId: addQualityId,
+      ...(addQualityId ? { qualityId: addQualityId } : {}),
       quantityBags: quantity,
     };
 
@@ -413,6 +441,7 @@ export function BulkListingsPage() {
         }
         sellBody.paymentTerms = terms;
       }
+      if (addItemName.trim()) sellBody.itemName = addItemName.trim();
       if (addNotes.trim()) sellBody.notes = addNotes.trim();
       body = sellBody;
     }
@@ -426,6 +455,7 @@ export function BulkListingsPage() {
         `Created a ${addSide === 'SELL' ? 'sell listing' : 'buy requirement'} for ${createdFor}.`,
       );
       setAddQuantity('');
+      setAddItemName('');
       setAddWeight('');
       setAddPrice('');
       setAddPaymentTerms('');
@@ -775,183 +805,246 @@ export function BulkListingsPage() {
 
       {tab === 'add' ? (
         <div
-          className="panel panel-pad"
+          className="panel listing-add-panel"
           id="panel-add"
           role="tabpanel"
           aria-labelledby="tab-add"
-          style={{ display: 'flex', flexDirection: 'column', gap: 18 }}
         >
-          <SectionTitle>Ownership</SectionTitle>
-          <div className="form-2col">
-            <Field label="Listing side" required>
-              <select
-                className="input"
-                value={addSide}
-                onChange={(event) => changeAddSide(event.target.value as BackendListingSide)}
-              >
-                <option value="SELL">SELL · seller offers stock</option>
-                <option value="BUY">BUY · buyer requirement</option>
-              </select>
-            </Field>
-            <Field label={`Active ${addSide === 'SELL' ? 'seller' : 'buyer'}`} required>
-              <OwnerPicker
-                key={addSide}
-                side={addSide}
-                value={addOwnerId}
-                onChange={(id) => {
-                  setAddOwnerId(id);
-                  setAddSuccess(null);
-                }}
-                onSelect={setAddOwner}
-              />
-            </Field>
-          </div>
-          {addSide === 'SELL' && addOwner ? (
-            <div className="text-muted" style={{ fontSize: 11.5, marginTop: -8 }}>
-              Seller default payment terms:{' '}
-              {addOwner.defaultPaymentTerms == null
-                ? 'not set — enter terms below'
-                : `${addOwner.defaultPaymentTerms} days`}.
+          <div className="listing-add-head">
+            <span className="listing-add-icon" aria-hidden="true">
+              <PlusIcon />
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <div className="listing-add-title">Add a listing</div>
+              <p className="listing-add-sub">Create one sell listing or buy requirement for an active owner.</p>
             </div>
-          ) : null}
-
-          <SectionTitle>Commodity</SectionTitle>
-          <div className="form-3col">
-            <Field label="Category" required>
-              <select
-                className="input"
-                value={addCategoryId}
-                disabled={taxonomyLoading}
-                onChange={(event) => {
-                  setAddCategoryId(event.target.value);
-                  setAddCommodityId('');
-                  setAddQualityId('');
-                }}
-              >
-                <option value="">{taxonomyLoading ? 'Loading categories…' : 'Choose a category'}</option>
-                {categories.map((category) => (
-                  <option key={category.id} value={category.id}>{category.name}</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Commodity" required>
-              <select
-                className="input"
-                value={addCommodityId}
-                disabled={!addCategoryId || addCommodities.length === 0}
-                onChange={(event) => {
-                  setAddCommodityId(event.target.value);
-                  setAddQualityId('');
-                }}
-              >
-                <option value="">Choose a commodity</option>
-                {addCommodities.map((commodity) => (
-                  <option key={commodity.id} value={commodity.id}>{commodity.name}</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Quality" required>
-              <select
-                className="input"
-                value={addQualityId}
-                disabled={!addCommodityId || addQualities.length === 0}
-                onChange={(event) => setAddQualityId(event.target.value)}
-              >
-                <option value="">{addCommodityId ? 'Choose a quality' : 'Choose a commodity first'}</option>
-                {addQualities.map((quality) => (
-                  <option key={quality.id} value={quality.id}>{quality.name}</option>
-                ))}
-              </select>
-            </Field>
+            <span className={`tag ${addSide === 'SELL' ? 'tag-accent' : 'tag-accent-2'} listing-add-side`}>
+              {addSide}
+            </span>
           </div>
 
-          <SectionTitle>Listing details</SectionTitle>
-          <div className="form-2col">
-            <Field label="Quantity (bags)" required>
-              <input
-                className="input"
-                value={addQuantity}
-                onChange={(event) => setAddQuantity(event.target.value)}
-                inputMode="numeric"
-              />
-            </Field>
-            {addSide === 'SELL' ? (
-              <Field label="Weight per bag (kg)">
-                <input
-                  className="input"
-                  value={addWeight}
-                  onChange={(event) => setAddWeight(event.target.value)}
-                  inputMode="numeric"
-                />
-              </Field>
-            ) : (
-              <div />
-            )}
-          </div>
-
-          {addSide === 'SELL' ? (
-            <>
+          <div className="listing-add-body">
+            <FormSection
+              step={1}
+              title="Ownership"
+              subtitle="Choose which side this appears on and who owns it."
+            >
               <div className="form-2col">
-                <Field label="Price (₹)">
-                  <input
+                <Field label="Listing side" required>
+                  <select
                     className="input"
-                    value={addPrice}
-                    onChange={(event) => setAddPrice(event.target.value)}
-                    inputMode="decimal"
-                    placeholder="Blank = open to offers"
-                  />
+                    value={addSide}
+                    onChange={(event) => changeAddSide(event.target.value as BackendListingSide)}
+                  >
+                    <option value="SELL">SELL · seller offers stock</option>
+                    <option value="BUY">BUY · buyer requirement</option>
+                  </select>
                 </Field>
-                <Field label="Payment terms (days)">
-                  <input
-                    className="input"
-                    value={addPaymentTerms}
-                    onChange={(event) => setAddPaymentTerms(event.target.value)}
-                    inputMode="numeric"
-                    placeholder="Blank = use the seller's profile default"
+                <Field label={`Active ${addSide === 'SELL' ? 'seller' : 'buyer'}`} required>
+                  <OwnerPicker
+                    key={addSide}
+                    side={addSide}
+                    value={addOwnerId}
+                    onChange={(id) => {
+                      setAddOwnerId(id);
+                      setAddSuccess(null);
+                    }}
+                    onSelect={setAddOwner}
                   />
                 </Field>
               </div>
-              <Field label="Notes">
-                <input
-                  className="input"
-                  value={addNotes}
-                  onChange={(event) => setAddNotes(event.target.value)}
-                />
-              </Field>
-            </>
-          ) : null}
+              {addSide === 'SELL' && addOwner ? (
+                <div className="listing-inline-note">
+                  Seller default payment terms:{' '}
+                  {addOwner.defaultPaymentTerms == null
+                    ? 'not set — enter terms below'
+                    : `${addOwner.defaultPaymentTerms} days`}.
+                </div>
+              ) : null}
+            </FormSection>
 
-          {addSuccess ? (
-            <div className="callout-info" role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-              <span style={{ flex: 1 }}>{addSuccess}</span>
-              <Link
-                to="/listings"
+            <FormSection
+              step={2}
+              title="Commodity"
+              subtitle="Category and commodity are required. Quality is optional."
+            >
+              <div className="form-3col">
+                <Field label="Category" required>
+                  <select
+                    className="input"
+                    value={addCategoryId}
+                    disabled={taxonomyLoading}
+                    onChange={(event) => {
+                      setAddCategoryId(event.target.value);
+                      setAddCommodityId('');
+                      setAddQualityId('');
+                      setAddItemName('');
+                    }}
+                  >
+                    <option value="">{taxonomyLoading ? 'Loading categories…' : 'Choose a category'}</option>
+                    {categories.map((category) => (
+                      <option key={category.id} value={category.id}>{category.name}</option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Commodity" required>
+                  <select
+                    className="input"
+                    value={addCommodityId}
+                    disabled={!addCategoryId || addCommodities.length === 0}
+                    onChange={(event) => {
+                      setAddCommodityId(event.target.value);
+                      setAddQualityId('');
+                      setAddItemName('');
+                    }}
+                  >
+                    <option value="">Choose a commodity</option>
+                    {addCommodities.map((commodity) => (
+                      <option key={commodity.id} value={commodity.id}>{commodity.name}</option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Quality">
+                  <select
+                    className="input"
+                    value={addQualityId}
+                    disabled={!addCommodityId}
+                    onChange={(event) => setAddQualityId(event.target.value)}
+                  >
+                    <option value="">
+                      {!addCommodityId
+                        ? 'Choose a commodity first'
+                        : addQualities.length
+                          ? 'No specific quality (optional)'
+                          : 'No qualities available (optional)'}
+                    </option>
+                    {addQualities.map((quality) => (
+                      <option key={quality.id} value={quality.id}>{quality.name}</option>
+                    ))}
+                  </select>
+                  <div className="listing-field-note">
+                    Optional — leave blank if this listing is not tied to a specific quality.
+                  </div>
+                </Field>
+              </div>
+              {addSide === 'SELL' ? (
+                <Field label="Brand / quality name">
+                  <input
+                    className="input"
+                    placeholder="Your own Brand / Quality Name"
+                    value={addItemName}
+                    onChange={(event) => setAddItemName(event.target.value)}
+                  />
+                  <div className="listing-field-note">
+                    Optional free-text name for your stock. Use it when the quality list doesn’t match your brand.
+                  </div>
+                </Field>
+              ) : null}
+            </FormSection>
+
+            <FormSection
+              step={3}
+              title="Listing details"
+              subtitle={addSide === 'SELL'
+                ? 'Quantity is required; pricing and terms are optional.'
+                : 'Quantity is required; buy requirements use your profile defaults.'}
+            >
+              <div className="form-2col">
+                <Field label="Quantity (bags)" required>
+                  <input
+                    className="input"
+                    value={addQuantity}
+                    onChange={(event) => setAddQuantity(event.target.value)}
+                    inputMode="numeric"
+                    placeholder="e.g. 500"
+                  />
+                </Field>
+                {addSide === 'SELL' ? (
+                  <Field label="Weight per bag (kg)">
+                    <input
+                      className="input"
+                      value={addWeight}
+                      onChange={(event) => setAddWeight(event.target.value)}
+                      inputMode="numeric"
+                      placeholder="Optional"
+                    />
+                  </Field>
+                ) : (
+                  <div className="listing-inline-note listing-inline-note-soft">
+                    Buy requirements do not need a weight per bag.
+                  </div>
+                )}
+              </div>
+
+              {addSide === 'SELL' ? (
+                <>
+                  <div className="form-2col">
+                    <Field label="Price (₹)">
+                      <input
+                        className="input"
+                        value={addPrice}
+                        onChange={(event) => setAddPrice(event.target.value)}
+                        inputMode="decimal"
+                        placeholder="Blank = open to offers"
+                      />
+                    </Field>
+                    <Field label="Payment terms (days)">
+                      <input
+                        className="input"
+                        value={addPaymentTerms}
+                        onChange={(event) => setAddPaymentTerms(event.target.value)}
+                        inputMode="numeric"
+                        placeholder="Blank = use the seller's profile default"
+                      />
+                    </Field>
+                  </div>
+                  <Field label="Notes">
+                    <input
+                      className="input"
+                      value={addNotes}
+                      onChange={(event) => setAddNotes(event.target.value)}
+                      placeholder="Optional details for your team"
+                    />
+                  </Field>
+                </>
+              ) : null}
+            </FormSection>
+
+            {addSuccess ? (
+              <div className="callout-info" role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <span style={{ flex: 1 }}>{addSuccess}</span>
+                <Link
+                  to="/listings"
+                  className="btn btn-secondary"
+                  style={{ height: 30, padding: '0 12px', fontSize: 12 }}
+                >
+                  View listings
+                </Link>
+              </div>
+            ) : null}
+            {addError ? <div className="field-error" role="alert">{addError}</div> : null}
+          </div>
+
+          <div className="listing-add-footer">
+            <span className="listing-footer-note">Required fields are marked *</span>
+            <div className="listing-footer-actions">
+              <button
                 className="btn btn-secondary"
-                style={{ height: 30, padding: '0 12px', fontSize: 12 }}
+                onClick={resetAddForm}
+                disabled={addSaving}
+                style={{ height: 36, padding: '0 16px', fontSize: 13 }}
               >
-                View listings
-              </Link>
+                Reset
+              </button>
+              <button
+                className="btn btn-primary"
+                onClick={() => { void submitAdd(); }}
+                disabled={addSaving || !liveMode}
+                style={{ height: 36, padding: '0 18px', fontSize: 13 }}
+              >
+                {addSaving ? 'Creating…' : `Create ${addSide === 'SELL' ? 'listing' : 'requirement'}`}
+              </button>
             </div>
-          ) : null}
-          {addError ? <div className="field-error" role="alert">{addError}</div> : null}
-
-          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-            <button
-              className="btn btn-secondary"
-              onClick={resetAddForm}
-              disabled={addSaving}
-              style={{ height: 36, padding: '0 16px', fontSize: 13 }}
-            >
-              Reset
-            </button>
-            <button
-              className="btn btn-primary"
-              onClick={() => { void submitAdd(); }}
-              disabled={addSaving || !liveMode}
-              style={{ height: 36, padding: '0 18px', fontSize: 13 }}
-            >
-              {addSaving ? 'Creating…' : `Create ${addSide === 'SELL' ? 'listing' : 'requirement'}`}
-            </button>
           </div>
         </div>
       ) : (

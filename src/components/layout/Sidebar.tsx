@@ -54,6 +54,9 @@ const ICONS: Record<ScreenKey, React.ReactNode> = {
   brokers: (
     <Icon d='<circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/><line x1="18" y1="2" x2="22" y2="6"/><line x1="22" y1="2" x2="18" y2="6"/>' />
   ),
+  commissions: (
+    <Icon d='<circle cx="12" cy="12" r="9"/><path d="M12 7v10"/><path d="M14.8 9.5c-.6-.9-1.6-1.4-2.8-1.4-1.6 0-2.8.8-2.8 2s1 1.7 2.8 2.1c1.9.4 2.8 1 2.8 2.2s-1.2 2-2.8 2c-1.2 0-2.3-.5-2.9-1.4"/>' />
+  ),
 };
 
 export function Sidebar({

@@ -1,10 +1,46 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EmptyState, Field, Modal, Pagination } from '../../components/common/controls';
-import { ApiError } from '../../services/api';
-import { brokersApi, commoditiesApi, type BackendBroker, type BackendCommodity } from '../../services/backend';
+import { ApiError, type MetaResult } from '../../services/api';
+import {
+  brokerCommissionsApi,
+  brokersApi,
+  categoriesApi,
+  commoditiesApi,
+  type BackendBroker,
+  type BackendBrokerCommissionRate,
+  type BackendCategory,
+  type BackendCommissionLevel,
+  type BackendCommissionType,
+  type BackendCommodity,
+} from '../../services/backend';
 import { useAdmin } from '../../store/AdminContext';
-import type { Broker } from '../../types';
+import type { Broker, BrokerLoginStatus } from '../../types';
+import {
+  COMMISSION_TYPE_LABEL,
+  commissionLabel,
+  commissionRateError,
+} from '../../utils/format';
 
+/** Follows backend pagination so the rate form sees the whole taxonomy. */
+async function fetchAllPages<TItem>(
+  fetchPage: (page: number) => Promise<MetaResult<TItem[]>>,
+): Promise<TItem[]> {
+  const first = await fetchPage(1);
+  const rest = await Promise.all(
+    Array.from({ length: Math.max(0, (first.meta?.totalPages ?? 1) - 1) }, (_, index) =>
+      fetchPage(index + 2).then((result) => result.data)),
+  );
+  let rows: TItem[] = [...first.data];
+  for (const pageRows of rest) rows = rows.concat(pageRows);
+  return rows;
+}
+
+const LOGIN_STATUS_LABEL: Record<BrokerLoginStatus, string> = {
+  logged_in: 'Logged in',
+  invite_pending: 'Invite pending',
+  inactive: 'Inactive',
+  no_invite: 'No invite',
+};
 
 function formatPhone(phone: string): string {
   // +91XXXXXXXXXX → +91 XXXXX XXXXX
@@ -30,6 +66,7 @@ export function BrokersPage() {
     deactivateBroker, reactivateBroker,
     liveMode,
     searchQuery,
+    flash,
   } = admin;
   const [selectedBrokerId, setSelectedBrokerId] = useState<string | null>(null);
   const [brokerToDeactivate, setBrokerToDeactivate] = useState<Broker | null>(null);
@@ -38,10 +75,21 @@ export function BrokersPage() {
   const [brokerDetailLoading, setBrokerDetailLoading] = useState(false);
   const [brokerDetailError, setBrokerDetailError] = useState<string | null>(null);
   const [commodities, setCommodities] = useState<BackendCommodity[]>([]);
+  const [categoryOptions, setCategoryOptions] = useState<BackendCategory[]>([]);
   const [commoditiesLoading, setCommoditiesLoading] = useState(false);
   const [commoditiesError, setCommoditiesError] = useState<string | null>(null);
-  const [selectedCommodityId, setSelectedCommodityId] = useState('');
-  const [selectedCommissionType, setSelectedCommissionType] = useState('percent');
+  /* broker's own rates (§22B) */
+  const [rates, setRates] = useState<BackendBrokerCommissionRate[]>([]);
+  const [ratesLoading, setRatesLoading] = useState(false);
+  const [ratesError, setRatesError] = useState<string | null>(null);
+  const [rateCategoryId, setRateCategoryId] = useState('');
+  const [rateCommodityId, setRateCommodityId] = useState('');
+  const [rateType, setRateType] = useState<BackendCommissionType>('per_bag');
+  const [rateValue, setRateValue] = useState('');
+  const [rateFormError, setRateFormError] = useState<string | null>(null);
+  const [rateSaving, setRateSaving] = useState(false);
+  const [busyRateId, setBusyRateId] = useState<string | null>(null);
+  const [clearingLevel, setClearingLevel] = useState<BackendCommissionLevel | null>(null);
   const addBrokerPanel = useRef<HTMLDivElement>(null);
   const addBrokerPhone = useRef<HTMLInputElement>(null);
 
@@ -88,26 +136,27 @@ export function BrokersPage() {
   useEffect(() => {
     if (!liveMode) return;
     let active = true;
-    const loadCommodities = async () => {
+    const loadTaxonomy = async () => {
       setCommoditiesLoading(true);
       setCommoditiesError(null);
       try {
-        const firstPage = await commoditiesApi.list({ page: 1, limit: 100 });
-        const pages = await Promise.all(
-          Array.from({ length: Math.max(0, (firstPage.meta?.totalPages ?? 1) - 1) }, (_, index) =>
-            commoditiesApi.list({ page: index + 2, limit: 100 }).then((result) => result.data),
-          ),
-        );
-        if (active) setCommodities([...firstPage.data, ...pages.flat()]);
+        const [commodityRows, categoryRows] = await Promise.all([
+          fetchAllPages((page) => commoditiesApi.list({ page, limit: 100 })),
+          fetchAllPages((page) => categoriesApi.list({ page, limit: 100 })),
+        ]);
+        if (active) {
+          setCommodities(commodityRows);
+          setCategoryOptions(categoryRows);
+        }
       } catch (error: unknown) {
         if (active) {
-          setCommoditiesError(error instanceof ApiError ? error.message : 'Could not load commodities.');
+          setCommoditiesError(error instanceof ApiError ? error.message : 'Could not load categories / commodities.');
         }
       } finally {
         if (active) setCommoditiesLoading(false);
       }
     };
-    void loadCommodities();
+    void loadTaxonomy();
     return () => { active = false; };
   }, [liveMode]);
 
@@ -156,6 +205,103 @@ export function BrokersPage() {
 
     return () => { active = false; };
   }, [selectedBroker?.id]);
+
+  const refreshRates = useCallback(async (brokerId: string) => {
+    setRatesLoading(true);
+    setRatesError(null);
+    try {
+      setRates(await brokerCommissionsApi.list(brokerId));
+    } catch (e) {
+      setRates([]);
+      setRatesError(e instanceof ApiError ? e.message : 'Could not load this broker’s rates.');
+    } finally {
+      setRatesLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    setRates([]);
+    setRatesError(null);
+    setRateCategoryId('');
+    setRateCommodityId('');
+    setRateValue('');
+    setRateFormError(null);
+    if (!selectedBroker || !liveMode) return;
+    void refreshRates(selectedBroker.id);
+  }, [selectedBroker?.id, liveMode, refreshRates]);
+
+  useEffect(() => {
+    if (!categoryOptions.length) return;
+    if (!rateCategoryId || !categoryOptions.some((category) => category.id === rateCategoryId)) {
+      setRateCategoryId(categoryOptions[0].id);
+    }
+  }, [categoryOptions, rateCategoryId]);
+
+  const commoditiesForRate = useMemo(
+    () => commodities.filter((commodity) => commodity.categoryId === rateCategoryId),
+    [commodities, rateCategoryId],
+  );
+
+  const saveRate = async () => {
+    if (!selectedBroker) return;
+    if (!rateCategoryId) {
+      setRateFormError('Pick a category first.');
+      return;
+    }
+    const invalid = commissionRateError(rateValue, rateType);
+    if (invalid) {
+      setRateFormError(invalid);
+      return;
+    }
+    setRateFormError(null);
+    setRateSaving(true);
+    try {
+      const saved = await brokerCommissionsApi.set(selectedBroker.id, {
+        categoryId: rateCategoryId,
+        commodityId: rateCommodityId || undefined,
+        commissionType: rateType,
+        commissionRate: Number(rateValue),
+      });
+      flash(`${saved.level === 'commodity' ? 'Commodity' : 'Category'} rate saved`);
+      setRateValue('');
+      setRateCommodityId('');
+      await refreshRates(selectedBroker.id);
+    } catch (e) {
+      setRateFormError(e instanceof ApiError ? e.message : 'Could not save this rate.');
+    } finally {
+      setRateSaving(false);
+    }
+  };
+
+  const deleteRate = async (rate: BackendBrokerCommissionRate) => {
+    if (!selectedBroker) return;
+    if (!window.confirm(`Remove the ${rate.level} rate for ${rate.commodityName ?? rate.categoryName}?`)) return;
+    setBusyRateId(rate.id);
+    try {
+      await brokerCommissionsApi.removeOne(selectedBroker.id, rate.id);
+      flash('Rate removed');
+      await refreshRates(selectedBroker.id);
+    } catch (e) {
+      flash(e instanceof ApiError ? e.message : 'Could not remove this rate.');
+    } finally {
+      setBusyRateId(null);
+    }
+  };
+
+  const clearRates = async (level: BackendCommissionLevel) => {
+    if (!selectedBroker) return;
+    if (!window.confirm(`Remove all ${level}-level rates for this broker?`)) return;
+    setClearingLevel(level);
+    try {
+      const result = await brokerCommissionsApi.removeLevel(selectedBroker.id, level);
+      flash(`${result.deleted} ${level}-level rate${result.deleted === 1 ? '' : 's'} removed`);
+      await refreshRates(selectedBroker.id);
+    } catch (e) {
+      flash(e instanceof ApiError ? e.message : 'Could not remove these rates.');
+    } finally {
+      setClearingLevel(null);
+    }
+  };
 
   const confirmDeactivate = (b: Broker) => {
     setBrokerToDeactivate(b);
@@ -210,6 +356,9 @@ export function BrokersPage() {
                   <span className="text-muted" style={{ display: 'block', fontSize: 11.5, marginTop: 2 }}>
                     {formatPhone(b.phone)}
                   </span>
+                  <span className="text-muted" style={{ display: 'block', fontSize: 11, marginTop: 2 }}>
+                    {LOGIN_STATUS_LABEL[b.loginStatus] ?? b.loginStatus}
+                  </span>
                 </span>
                 <span className={`tag ${b.active ? 'tag-accent' : 'tag-neutral'}`} style={{ fontSize: 10, padding: '2px 8px' }}>
                   {b.active ? 'Active' : 'Inactive'}
@@ -240,7 +389,11 @@ export function BrokersPage() {
           </div>
 
           <div className="panel" ref={addBrokerPanel} style={{ padding: 16 }}>
-            <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12 }}>Add a broker</div>
+            <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>Add a broker</div>
+            <p className="text-muted" style={{ fontSize: 11.5, lineHeight: 1.5, marginBottom: 12 }}>
+              Name and phone only. Adding a broker creates their pending invite automatically, so they can
+              log in with OTP straight away. Rates are set separately below.
+            </p>
             <form
               onSubmit={(event) => {
                 event.preventDefault();
@@ -298,6 +451,9 @@ export function BrokersPage() {
                 <div>
                   <h2 style={{ fontSize: 18, marginBottom: 3 }}>{selectedBroker.name}</h2>
                   <div className="text-muted" style={{ fontSize: 13 }}>{formatPhone(selectedBroker.phone)}</div>
+                  <div className="text-muted" style={{ fontSize: 11.5, marginTop: 3 }}>
+                    {LOGIN_STATUS_LABEL[selectedBroker.loginStatus] ?? selectedBroker.loginStatus}
+                  </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <span className={`tag ${selectedBroker.active ? 'tag-accent' : 'tag-neutral'}`}>
@@ -332,11 +488,12 @@ export function BrokersPage() {
             </div>
 
             <div className="panel" style={{ padding: 20 }}>
-              <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 6 }}>Commodity commissions</div>
+              <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 6 }}>Broker rates</div>
               <p className="text-muted" style={{ fontSize: 11.5, lineHeight: 1.5, marginBottom: 14 }}>
-                Set a commission rate per commodity — either a percentage of trade value or a fixed amount per bag.
+                A rate for one commodity overrides this broker's rate for the whole category, which in turn
+                overrides the category default. Changing rates never changes past trades.
               </p>
-               {brokerDetailError ? <div className="field-error" role="alert">{brokerDetailError}</div> : null}
+              {brokerDetailError ? <div className="field-error" role="alert">{brokerDetailError}</div> : null}
               {commoditiesError ? <div className="field-error" role="alert">{commoditiesError}</div> : null}
               {brokerDetailLoading ? <div className="text-muted" style={{ fontSize: 12 }}>Loading broker details…</div> : null}
               {brokerDetail && !brokerDetailLoading ? (
@@ -345,44 +502,132 @@ export function BrokersPage() {
                 </div>
               ) : null}
               <div style={{ borderTop: '1px solid var(--color-neutral-200)', paddingTop: 14 }}>
-                <div style={{ fontWeight: 600, fontSize: 12, marginBottom: 10 }}>Add commission</div>
-                <div className="broker-commission-form">
-                  <Field label="Commodity">
+                <div style={{ fontWeight: 600, fontSize: 12, marginBottom: 10 }}>Set a rate</div>
+                <div className="commission-rate-form">
+                  <Field label="Category" required>
                     <select
                       className="input"
-                      value={selectedCommodityId}
-                      onChange={(event) => setSelectedCommodityId(event.target.value)}
-                      disabled={commoditiesLoading || !!commoditiesError || commodities.length === 0}
-                      aria-label="Commodity"
+                      value={rateCategoryId}
+                      onChange={(event) => {
+                        setRateCategoryId(event.target.value);
+                        setRateCommodityId('');
+                      }}
+                      disabled={!liveMode || commoditiesLoading || !!commoditiesError || categoryOptions.length === 0}
+                      aria-label="Rate category"
                     >
-                      <option value="">
-                        {commoditiesLoading ? 'Loading commodities…' : 'Select commodity'}
-                      </option>
-                      {commodities.map((commodity) => (
-                        <option key={commodity.id} value={commodity.id}>
-                          {commodity.category?.name
-                            ? `${commodity.name} (${commodity.category.name})`
-                            : commodity.name}
-                        </option>
+                      <option value="">{commoditiesLoading ? 'Loading…' : 'Select category'}</option>
+                      {categoryOptions.map((category) => (
+                        <option key={category.id} value={category.id}>{category.name}</option>
                       ))}
                     </select>
                   </Field>
-                  <Field label="Type">
+                  <Field label="Commodity">
                     <select
                       className="input"
-                      value={selectedCommissionType}
-                      onChange={(event) => setSelectedCommissionType(event.target.value)}
-                      aria-label="Commission type"
+                      value={rateCommodityId}
+                      onChange={(event) => setRateCommodityId(event.target.value)}
+                      disabled={!rateCategoryId || commoditiesLoading || commoditiesForRate.length === 0}
+                      aria-label="Rate commodity"
                     >
-                      <option value="percent">% of value</option>
-                      <option value="fixed">₹ / bag</option>
+                      <option value="">
+                        Whole category{categoryOptions.find((c) => c.id === rateCategoryId)?.name
+                          ? ` (${categoryOptions.find((c) => c.id === rateCategoryId)?.name})`
+                          : ''}
+                      </option>
+                      {commoditiesForRate.map((commodity) => (
+                        <option key={commodity.id} value={commodity.id}>{commodity.name}</option>
+                      ))}
                     </select>
                   </Field>
-                  <Field label="Value">
-                    <input className="input"  placeholder="e.g. 0.25 or 15" aria-label="Commission value" />
+                  <Field label="Type" required>
+                    <select
+                      className="input"
+                      value={rateType}
+                      onChange={(event) => setRateType(event.target.value as BackendCommissionType)}
+                      aria-label="Rate type"
+                    >
+                      <option value="per_bag">{COMMISSION_TYPE_LABEL.per_bag}</option>
+                      <option value="percent">{COMMISSION_TYPE_LABEL.percent}</option>
+                    </select>
                   </Field>
-                  <button className="btn btn-primary" type="button" >Add</button>
+                  <Field label="Rate" error={rateFormError} required>
+                    <input
+                      className="input"
+                      type="number"
+                      min={0}
+                      max={rateType === 'percent' ? 100 : undefined}
+                      step="0.01"
+                      placeholder={rateType === 'percent' ? 'e.g. 0.5' : 'e.g. 5'}
+                      value={rateValue}
+                      onChange={(event) => setRateValue(event.target.value)}
+                      disabled={!liveMode || rateSaving}
+                      aria-label="Rate value"
+                    />
+                  </Field>
+                  <button
+                    className="btn btn-primary"
+                    type="button"
+                    onClick={() => { void saveRate(); }}
+                    disabled={!liveMode || rateSaving || commoditiesLoading}
+                  >
+                    {rateSaving ? 'Saving…' : 'Save rate'}
+                  </button>
                 </div>
+              </div>
+
+              <div style={{ borderTop: '1px solid var(--color-neutral-200)', paddingTop: 14, marginTop: 14 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+                  <div style={{ fontWeight: 600, fontSize: 12 }}>Current rates</div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      className="btn btn-danger-ghost btn-sm"
+                      onClick={() => { void clearRates('commodity'); }}
+                      disabled={!rates.some((rate) => rate.level === 'commodity') || clearingLevel !== null}
+                    >
+                      {clearingLevel === 'commodity' ? '…' : 'Clear commodity rates'}
+                    </button>
+                    <button
+                      className="btn btn-danger-ghost btn-sm"
+                      onClick={() => { void clearRates('category'); }}
+                      disabled={!rates.some((rate) => rate.level === 'category') || clearingLevel !== null}
+                    >
+                      {clearingLevel === 'category' ? '…' : 'Clear category rates'}
+                    </button>
+                  </div>
+                </div>
+                {ratesError ? <div className="field-error" role="alert">{ratesError}</div> : null}
+                {ratesLoading ? <div className="text-muted" style={{ fontSize: 12 }}>Loading rates…</div> : null}
+                {!ratesLoading && !rates.length && !ratesError ? (
+                  <EmptyState message="No own rates yet — this broker falls back to the category default." />
+                ) : null}
+                {rates.map((rate) => {
+                  const categoryName = categoryOptions.find((c) => c.id === rate.categoryId)?.name ?? rate.categoryName;
+                  return (
+                    <div
+                      key={rate.id}
+                      className="grid-row"
+                      style={{ gridTemplateColumns: 'minmax(0,1fr) minmax(0,.8fr) minmax(0,.8fr) auto', padding: '10px 0' }}
+                    >
+                      <div>
+                        <div style={{ fontWeight: 600 }}>{rate.commodityName ?? `${categoryName} (all)`}</div>
+                        <div className="text-muted" style={{ fontSize: 11 }}>
+                          {rate.level === 'commodity' ? `Commodity · ${categoryName}` : 'Category'}
+                        </div>
+                      </div>
+                      <div className="text-muted">{COMMISSION_TYPE_LABEL[rate.commissionType]}</div>
+                      <div style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
+                        {commissionLabel(rate.commissionType, rate.commissionRate)}
+                      </div>
+                      <button
+                        className="btn btn-danger-ghost btn-sm"
+                        onClick={() => { void deleteRate(rate); }}
+                        disabled={busyRateId === rate.id}
+                      >
+                        {busyRateId === rate.id ? '…' : 'Remove'}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>

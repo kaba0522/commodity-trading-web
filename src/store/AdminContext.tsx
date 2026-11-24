@@ -135,10 +135,6 @@ interface AdminState {
   setBrokerAddName: (v: string) => void;
   brokerAddPhone: string;
   setBrokerAddPhone: (v: string) => void;
-  brokerAddCommissionType: string;
-  setBrokerAddCommissionType: (v: string) => void;
-  brokerAddCommissionRate: string;
-  setBrokerAddCommissionRate: (v: string) => void;
   brokerAddError: string | null;
   brokerAddSaving: boolean;
   submitBrokerAdd: () => Promise<void>;
@@ -150,18 +146,12 @@ interface AdminState {
   setBrokerEditName: (v: string) => void;
   brokerEditPhone: string;
   setBrokerEditPhone: (v: string) => void;
-  brokerEditCommissionType: string;
-  setBrokerEditCommissionType: (v: string) => void;
-  brokerEditCommissionRate: string;
-  setBrokerEditCommissionRate: (v: string) => void;
   brokerEditError: string | null;
   brokerEditSaving: boolean;
   submitBrokerEdit: () => Promise<void>;
   /* deactivate / reactivate */
   deactivateBroker: (id: string) => Promise<boolean>;
   reactivateBroker: (id: string) => Promise<void>;
-  removeBroker: (name: string) => void;
-  addBroker: () => void;
   categories: string[];
   addCategory: () => void;
   newCategory: string;
@@ -383,9 +373,9 @@ function mapBackendBroker(b: BackendBroker): Broker {
     id: b.id,
     name: b.name,
     phone: b.phone,
-    commissionType: b.commissionType,
-    commissionRate: b.commissionRate,
     active: b.active,
+    userId: b.userId,
+    loginStatus: b.loginStatus,
     createdById: b.createdById,
     updatedById: b.updatedById,
     createdAt: b.createdAt,
@@ -472,8 +462,8 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [relayPrice, setRelayPrice] = useState('');
   const [relaySide, setRelaySide] = useState<'as Seller' | 'as Buyer'>('as Seller');
 
-  // No trades endpoint on the backend yet — closed trades are recorded here
-  // once the trade flow exists. Starts empty; never seeded.
+  // No admin trade-list endpoint is published yet (only broker's own trades
+  // and PATCH /trades/:id/commission). Starts empty; never seeded.
   const [trades] = useState<Trade[]>([]);
 
   const [brokers, setBrokers] = useState<Broker[]>([]);
@@ -488,16 +478,12 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [brokerAddOpen, setBrokerAddOpen] = useState(false);
   const [brokerAddName, setBrokerAddName] = useState('');
   const [brokerAddPhone, setBrokerAddPhone] = useState('');
-  const [brokerAddCommissionType, setBrokerAddCommissionType] = useState('');
-  const [brokerAddCommissionRate, setBrokerAddCommissionRate] = useState('');
   const [brokerAddError, setBrokerAddError] = useState<string | null>(null);
   const [brokerAddSaving, setBrokerAddSaving] = useState(false);
   /* broker edit form state */
   const [brokerEditId, setBrokerEditId] = useState<string | null>(null);
   const [brokerEditName, setBrokerEditName] = useState('');
   const [brokerEditPhone, setBrokerEditPhone] = useState('');
-  const [brokerEditCommissionType, setBrokerEditCommissionType] = useState('');
-  const [brokerEditCommissionRate, setBrokerEditCommissionRate] = useState('');
   const [brokerEditError, setBrokerEditError] = useState<string | null>(null);
   const [brokerEditSaving, setBrokerEditSaving] = useState(false);
   const [categories, setCategories] = useState<string[]>([]);
@@ -1470,8 +1456,6 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     setBrokerEditId(id);
     setBrokerEditName(b?.name ?? '');
     setBrokerEditPhone(b ? normalizePhone(b.phone) : '');
-    setBrokerEditCommissionType(b?.commissionType ?? '');
-    setBrokerEditCommissionRate(b?.commissionRate != null ? String(b.commissionRate) : '');
     setBrokerEditError(null);
   }, [brokers]);
 
@@ -1525,16 +1509,6 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       flash(liveErr(e, 'Reactivate failed.'));
     }
   }, [flash, refreshBrokers]);
-
-  // Legacy stub callbacks (kept for backward compatibility with any existing references)
-  const removeBroker = useCallback((name: string) => {
-    setBrokers((prev) => prev.filter((b) => b.name !== name));
-    flash(`Broker ${name} removed`);
-  }, [flash]);
-
-  const addBroker = useCallback(() => {
-    flash('Use the Brokers page to add a broker.');
-  }, [flash]);
 
   const addCategory = useCallback(() => {
     const v = newCategory.trim();
@@ -1866,16 +1840,11 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     refreshBrokers,
     brokerAddOpen, openBrokerAdd, closeBrokerAdd,
     brokerAddName, setBrokerAddName, brokerAddPhone, setBrokerAddPhone,
-    brokerAddCommissionType, setBrokerAddCommissionType,
-    brokerAddCommissionRate, setBrokerAddCommissionRate,
     brokerAddError, brokerAddSaving, submitBrokerAdd,
     brokerEditId, openBrokerEdit, closeBrokerEdit,
     brokerEditName, setBrokerEditName, brokerEditPhone, setBrokerEditPhone,
-    brokerEditCommissionType, setBrokerEditCommissionType,
-    brokerEditCommissionRate, setBrokerEditCommissionRate,
     brokerEditError, brokerEditSaving, submitBrokerEdit,
     deactivateBroker, reactivateBroker,
-    removeBroker, addBroker,
     categories, addCategory, newCategory, setNewCategory,
     expiryTime, setExpiryTime, freightExpiryTime, setFreightExpiryTime, timezone, setTimezone,
     defaultPaymentTerms, setDefaultPaymentTerms, saveSettings, saveFreightExpiry,
@@ -1916,13 +1885,13 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     brokerPage, brokerTotalPages, brokerTotal,
     brokerSearch, brokerActiveFilter, refreshBrokers,
     brokerAddOpen, openBrokerAdd, closeBrokerAdd,
-    brokerAddName, brokerAddPhone, brokerAddCommissionType, brokerAddCommissionRate,
+    brokerAddName, brokerAddPhone,
     brokerAddError, brokerAddSaving, submitBrokerAdd,
     brokerEditId, openBrokerEdit, closeBrokerEdit,
-    brokerEditName, brokerEditPhone, brokerEditCommissionType, brokerEditCommissionRate,
+    brokerEditName, brokerEditPhone,
     brokerEditError, brokerEditSaving, submitBrokerEdit,
     deactivateBroker, reactivateBroker,
-    removeBroker, addBroker, categories, addCategory, newCategory,
+    categories, addCategory, newCategory,
     expiryTime, freightExpiryTime, timezone, defaultPaymentTerms, saveSettings, saveFreightExpiry,
     audit, auditAdmin, auditAction, auditQuery,
     freightRoutes, freightLoading, freightError, freightPage, freightTotal, freightTotalPages, refreshFreight,

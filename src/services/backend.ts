@@ -164,7 +164,8 @@ interface ListingCreateBase {
   ownerUserId?: string;
   categoryId: string;
   commodityId: string;
-  qualityId: string;
+  /** Optional — omit when the listing is not tied to a specific quality. */
+  qualityId?: string;
   quantityBags: number;
 }
 
@@ -172,6 +173,8 @@ export type ListingCreateBody =
   | (ListingCreateBase & { side: 'BUY' })
   | (ListingCreateBase & {
   side: 'SELL';
+  /** Free-text brand / quality name for the seller's stock. */
+  itemName?: string;
   weightKg?: number | null;
   price?: number | null;
   photoUrls?: string[];
@@ -281,7 +284,7 @@ export const listingsApi = {
       commodityId: f.commodityId, itemName: f.itemName,
       page: f.page, limit: f.limit,
     })}`),
-  /** POST /listings — always submit the selected quality UUID, never its label. */
+  /** POST /listings — qualityId is optional; submit a UUID when set, never its label. */
   create: (body: ListingCreateBody) =>
     api.post<BackendListing>('/listings', body),
   /**
@@ -657,28 +660,36 @@ export const tosApi = {
   accept: (version: number) => api.post<TosStatus>('/tos/accept', { version }),
 };
 
-/* ---------- brokers (routes/brokers.js — admin only) ---------- */
+/* ---------- brokers, commissions and trades (API §22–§22C) ---------- */
 
 export interface BackendBrokerUser {
   id: string;
-  name: string;
+  name: string | null;
   phone: string;
 }
 
-export type BackendCommissionType = 'percent' | 'per_bag' | 'flat';
+/** Commission rates are per_bag (₹ per bag) or percent; "flat" was retired. */
+export type BackendCommissionType = 'per_bag' | 'percent';
+export type BackendLoginStatus = 'logged_in' | 'invite_pending' | 'inactive' | 'no_invite';
+export type BackendCommissionLevel = 'category' | 'commodity';
+export type BackendCommissionStatus = 'set' | 'not_set' | 'none';
+export type BackendCommissionSource =
+  | 'broker_commodity' | 'broker_category' | 'category_default' | 'manual';
 
 export interface BackendBroker {
   id: string;
   name: string;
   phone: string;
-  commissionType: BackendCommissionType | null;
-  commissionRate: number | null;
   active: boolean;
-  createdById: string;
+  /** Broker's app account; null until their first OTP login. */
+  userId: string | null;
+  /** Computed on every read by the backend. */
+  loginStatus: BackendLoginStatus;
+  createdById: string | null;
   updatedById: string | null;
   createdAt: string;
   updatedAt: string;
-  createdBy: BackendBrokerUser;
+  createdBy: BackendBrokerUser | null;
   updatedBy: BackendBrokerUser | null;
   /** Only included on GET /:id */
   tradeCount?: number;
@@ -691,18 +702,132 @@ export interface BrokerListFilters {
   limit?: number;
 }
 
+/** Commission is never set on a broker: only name + phone are accepted. */
 export interface BrokerCreateBody {
   name: string;
   phone: string;
-  commissionType?: BackendCommissionType | null;
-  commissionRate?: number | null;
 }
 
 export interface BrokerPatchBody {
   name?: string;
   phone?: string;
-  commissionType?: BackendCommissionType | null;
-  commissionRate?: number | null;
+}
+
+export interface BackendBrokerOption {
+  id: string;
+  name: string;
+}
+
+export interface BackendTradeParty {
+  id: string;
+  name: string | null;
+  firmName: string | null;
+  phone: string;
+  city: string | null;
+}
+
+export interface BackendTrade {
+  id: string;
+  negotiationId: string;
+  buyerId: string;
+  sellerId: string;
+  commodityId: string;
+  quality: string | null;
+  finalPrice: number;
+  quantityBags: number;
+  brokerId: string;
+  brokerNameFreetext: string | null;
+  isSelf: boolean;
+  status: 'confirmed' | 'cancelled';
+  confirmedAt: string | null;
+  dealMsgSentAt: string | null;
+  cancelledAt: string | null;
+  cancelledByAdminId: string | null;
+  commissionStatus: BackendCommissionStatus;
+  commissionType: BackendCommissionType | null;
+  commissionRate: number | null;
+  commissionAmount: number | null;
+  commissionCategoryId: string | null;
+  commissionSource: BackendCommissionSource | null;
+  commissionSetById: string | null;
+  commissionSetAt: string | null;
+  buyer: BackendTradeParty;
+  seller: BackendTradeParty;
+  commodity: {
+    id: string;
+    name: string;
+    category: { id: string; name: string };
+  };
+}
+
+export interface CommissionRateBody {
+  commissionType: BackendCommissionType;
+  commissionRate: number;
+}
+
+/** GET /commissions — one row per category, isSet=false when no rate exists. */
+export interface BackendCategoryCommission {
+  categoryId: string;
+  categoryName: string;
+  isSet: boolean;
+  commissionType: BackendCommissionType | null;
+  commissionRate: number | null;
+  createdBy: BackendBrokerUser | null;
+  updatedBy: BackendBrokerUser | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface BackendCategoryCommissionRate {
+  id: string;
+  categoryId: string;
+  categoryName?: string;
+  commissionType: BackendCommissionType;
+  commissionRate: number;
+  createdById: string | null;
+  updatedById: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BackendBrokerCommissionRate {
+  id: string;
+  brokerId: string;
+  level: BackendCommissionLevel;
+  categoryId: string;
+  categoryName: string;
+  commodityId: string | null;
+  commodityName: string | null;
+  commissionType: BackendCommissionType;
+  commissionRate: number;
+  createdBy: BackendBrokerUser | null;
+  updatedBy: BackendBrokerUser | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BrokerCommissionRateBody extends CommissionRateBody {
+  categoryId: string;
+  /** Omit / null / "" for a whole-category rate. */
+  commodityId?: string | null;
+}
+
+export interface RemoveBrokerRatesResult {
+  level: BackendCommissionLevel;
+  deleted: number;
+}
+
+/** Subset returned by PATCH /trades/:id/commission. */
+export type BackendTradeCommissionResult = Pick<
+  BackendTrade,
+  | 'id' | 'commissionStatus' | 'commissionType' | 'commissionRate' | 'commissionAmount'
+  | 'commissionCategoryId' | 'commissionSource' | 'commissionSetById' | 'commissionSetAt'
+>;
+
+export interface BrokerTradeFilters {
+  status?: 'confirmed' | 'cancelled';
+  page?: number;
+  limit?: number;
 }
 
 export const brokersApi = {
@@ -716,14 +841,52 @@ export const brokersApi = {
     })}`),
   /** GET /brokers/:id — admin only; includes tradeCount. */
   getById: (id: string) => api.get<BackendBroker>(`/brokers/${id}`),
-  /** POST /brokers — admin only. */
+  /** POST /brokers — admin only; creates the broker's pending invite too. */
   create: (body: BrokerCreateBody) => api.post<BackendBroker>('/brokers', body),
-  /** PATCH /brokers/:id — admin only. */
+  /** PATCH /brokers/:id — name and (before first login) phone only. */
   update: (id: string, body: BrokerPatchBody) => api.patch<BackendBroker>(`/brokers/${id}`, body),
   /** DELETE /brokers/:id — soft delete (sets active = false). Returns updated broker (200). */
   deactivate: (id: string) => api.delTyped<BackendBroker>(`/brokers/${id}`),
   /** PATCH /brokers/:id/reactivate — sets active = true. */
   reactivate: (id: string) => api.patch<BackendBroker>(`/brokers/${id}/reactivate`, {}),
+  /** GET /brokers/options — id/name only, active brokers (buyer/seller/admin). */
+  options: () => api.get<BackendBrokerOption[]>('/brokers/options'),
+  /** GET /brokers/me/trades — the logged-in broker's trades. */
+  myTrades: (f: BrokerTradeFilters = {}) =>
+    api.getPage<BackendTrade[]>(`/brokers/me/trades${buildQuery({
+      status: f.status, page: f.page, limit: f.limit,
+    })}`),
+  /** GET /brokers/me/trades/:id */
+  myTrade: (id: string) => api.get<BackendTrade>(`/brokers/me/trades/${id}`),
+};
+
+/** §22A — one default rate per commodity category (admin only). */
+export const commissionsApi = {
+  list: () => api.get<BackendCategoryCommission[]>('/commissions'),
+  set: (categoryId: string, body: CommissionRateBody) =>
+    api.put<BackendCategoryCommissionRate>(`/commissions/${categoryId}`, body),
+  /** DELETE returns 204. */
+  remove: (categoryId: string) => api.del(`/commissions/${categoryId}`),
+};
+
+/** §22B — a broker's own rates; commodity beats category beats default. */
+export const brokerCommissionsApi = {
+  list: (brokerId: string) =>
+    api.get<BackendBrokerCommissionRate[]>(`/brokers/${brokerId}/commissions`),
+  set: (brokerId: string, body: BrokerCommissionRateBody) =>
+    api.put<BackendBrokerCommissionRate>(`/brokers/${brokerId}/commissions`, body),
+  removeOne: (brokerId: string, rateId: string) =>
+    api.del(`/brokers/${brokerId}/commissions/${rateId}`),
+  removeLevel: (brokerId: string, level: BackendCommissionLevel) =>
+    api.delTyped<RemoveBrokerRatesResult>(
+      `/brokers/${brokerId}/commissions${buildQuery({ level })}`,
+    ),
+};
+
+/** §22C — admin fills in a trade whose commission was not_set at confirmation. */
+export const tradesApi = {
+  setCommission: (tradeId: string, body: CommissionRateBody) =>
+    api.patch<BackendTradeCommissionResult>(`/trades/${tradeId}/commission`, body),
 };
 
 /* ---------- audit logs (routes/audit-logs.js — admin, read-only) ---------- */

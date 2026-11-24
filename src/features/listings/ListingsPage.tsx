@@ -55,6 +55,7 @@ export function ListingsPage() {
   const [createQualitiesLoading, setCreateQualitiesLoading] = useState(false);
   const [createCommodityId, setCreateCommodityId] = useState('');
   const [createQualityId, setCreateQualityId] = useState('');
+  const [createItemName, setCreateItemName] = useState('');
   const [createQuantity, setCreateQuantity] = useState('');
   const [createWeight, setCreateWeight] = useState('');
   const [createPrice, setCreatePrice] = useState('');
@@ -253,6 +254,7 @@ export function ListingsPage() {
   const closeCreate = () => {
     setCreateOpen(false);
     setCreateError(null);
+    setCreateItemName('');
   };
 
   const submitCreate = async () => {
@@ -261,8 +263,8 @@ export function ListingsPage() {
       setCreateError('Choose an active seller or buyer to own this listing.');
       return;
     }
-    if (!createCategoryId || !createCommodityId || !createQualityId) {
-      setCreateError('Choose a category, commodity, and quality.');
+    if (!createCategoryId || !createCommodityId) {
+      setCreateError('Choose a category and commodity.');
       return;
     }
     if (!Number.isInteger(quantity) || quantity <= 0) {
@@ -273,7 +275,7 @@ export function ListingsPage() {
       ownerUserId,
       categoryId: createCategoryId,
       commodityId: createCommodityId,
-      qualityId: createQualityId,
+      ...(createQualityId ? { qualityId: createQualityId } : {}),
       quantityBags: quantity,
     };
     let body: ListingCreateBody;
@@ -309,6 +311,7 @@ export function ListingsPage() {
         setCreateError('Enter payment terms because this seller has no default payment terms.');
         return;
       }
+      if (createItemName.trim()) sellBody.itemName = createItemName.trim();
       if (createNotes.trim()) sellBody.notes = createNotes.trim();
       body = sellBody;
     } else {
@@ -621,6 +624,7 @@ export function ListingsPage() {
                   setCreateCategoryId(event.target.value);
                   setCreateCommodityId('');
                   setCreateQualityId('');
+                  setCreateItemName('');
                 }}
               >
                 <option value="">{createCategoriesLoading ? 'Loading categories…' : 'Choose a category'}</option>
@@ -639,23 +643,22 @@ export function ListingsPage() {
                 onChange={(event) => {
                   setCreateCommodityId(event.target.value);
                   setCreateQualityId('');
+                  setCreateItemName('');
                 }}
               >
                 <option value="">{createCommoditiesLoading ? 'Loading…' : 'Choose a commodity'}</option>
                 {createCommodities.map((commodity) => (
-                  <option key={commodity.id} value={commodity.id} disabled={commodity.qualityCount === 0}>
-                    {commodity.name}{commodity.qualityCount === 0 ? ' · no qualities' : ''}
-                  </option>
+                  <option key={commodity.id} value={commodity.id}>{commodity.name}</option>
                 ))}
               </select>
             </Field>
           </div>
           <div className="form-2col">
-            <Field label="Quality" required>
+            <Field label="Quality">
               <select
                 className="input"
                 value={createQualityId}
-                disabled={createQualitiesLoading || !createCommodityId || !createQualities.length}
+                disabled={createQualitiesLoading || !createCommodityId}
                 onChange={(event) => setCreateQualityId(event.target.value)}
               >
                 <option value="">
@@ -663,17 +666,35 @@ export function ListingsPage() {
                     ? 'Choose a commodity first'
                     : createQualitiesLoading
                       ? 'Loading…'
-                      : 'Choose a quality'}
+                      : createQualities.length
+                        ? 'No specific quality (optional)'
+                        : 'No qualities available (optional)'}
                 </option>
                 {createQualities.map((quality) => (
                   <option key={quality.id} value={quality.id}>{quality.name}</option>
                 ))}
               </select>
+              <div className="listing-field-note">
+                Optional — leave blank if this listing is not tied to a specific quality.
+              </div>
             </Field>
             <Field label="Quantity (bags)" required>
               <input className="input" value={createQuantity} onChange={(event) => setCreateQuantity(event.target.value)} inputMode="numeric" />
             </Field>
           </div>
+          {createSide === 'SELL' ? (
+            <Field label="Brand / quality name">
+              <input
+                className="input"
+                placeholder="Your own Brand / Quality Name"
+                value={createItemName}
+                onChange={(event) => setCreateItemName(event.target.value)}
+              />
+              <div className="listing-field-note">
+                Optional free-text name for your stock. Use it when the quality list doesn’t match your brand.
+              </div>
+            </Field>
+          ) : null}
           {createSide === 'SELL' ? (
             <>
               <div className="form-2col">

@@ -11,7 +11,8 @@ export type ScreenKey =
   | 'commodities'
   | 'audit'
   | 'freight'
-  | 'brokers';
+  | 'brokers'
+  | 'commissions';
 
 export interface NavItem {
   key: ScreenKey;
@@ -96,24 +97,27 @@ export interface Trade {
 /** A broker record from GET /api/v1/brokers. */
 export interface BrokerUser {
   id: string;
-  name: string;
+  name: string | null;
   phone: string;
 }
 
-export type CommissionType = 'percent' | 'per_bag' | 'flat';
+export type CommissionType = 'per_bag' | 'percent';
+export type BrokerLoginStatus = 'logged_in' | 'invite_pending' | 'inactive' | 'no_invite';
 
+/** Commission lives on the category or the broker's own rate list — not here. */
 export interface Broker {
   id: string;
   name: string;
   phone: string;
-  commissionType: CommissionType | null;
-  commissionRate: number | null;
   active: boolean;
-  createdById: string;
+  /** Set on the broker's first OTP login. */
+  userId: string | null;
+  loginStatus: BrokerLoginStatus;
+  createdById: string | null;
   updatedById: string | null;
   createdAt: string;
   updatedAt: string;
-  createdBy: BrokerUser;
+  createdBy: BrokerUser | null;
   updatedBy: BrokerUser | null;
   /** Included only on GET /:id */
   tradeCount?: number;
