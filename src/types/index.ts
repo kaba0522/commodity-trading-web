@@ -12,7 +12,8 @@ export type ScreenKey =
   | 'audit'
   | 'freight'
   | 'brokers'
-  | 'commissions';
+  | 'commissions'
+  | 'notifications';
 
 export interface NavItem {
   key: ScreenKey;

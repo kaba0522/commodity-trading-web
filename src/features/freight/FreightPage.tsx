@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { EmptyState, ConfirmDialog, Field, Modal, Pagination } from '../../components/common/controls';
+import { ApiError } from '../../services/api';
+import { freightApi } from '../../services/backend';
 import { FREIGHT_PAGE_SIZE, useAdmin } from '../../store/AdminContext';
 import { freightPrice } from '../../utils/format';
 
@@ -26,9 +28,11 @@ export function FreightPage() {
     addFreightRoute,
     searchQuery,
     liveMode,
+    flash,
   } = admin;
 
   const [addOpen, setAddOpen] = useState(false);
+  const [templateLoading, setTemplateLoading] = useState(false);
   const [addSaving, setAddSaving] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<{ id: number; label: string } | null>(null);
 
@@ -43,6 +47,26 @@ export function FreightPage() {
   const openAdd = () => {
     setNewFreightError(null);
     setAddOpen(true);
+  };
+
+  const downloadExcelTemplate = async () => {
+    setTemplateLoading(true);
+    try {
+      const blob = await freightApi.downloadTemplate();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = 'freight-template.xlsx';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      flash('Freight Excel template downloaded.');
+    } catch (error) {
+      flash(error instanceof ApiError ? error.message : 'Could not download the freight template.');
+    } finally {
+      setTemplateLoading(false);
+    }
   };
 
   const closeAdd = () => {
@@ -130,6 +154,16 @@ export function FreightPage() {
           <span className="text-muted" style={{ fontSize: 12 }}>
             Per quintal · routes expire daily at {freightExpiryTime}
           </span>
+          {liveMode ? (
+            <button
+              className="btn btn-secondary"
+              onClick={() => { void downloadExcelTemplate(); }}
+              disabled={templateLoading}
+              style={{ height: 34, padding: '0 16px', fontSize: 12.5, flex: 'none' }}
+            >
+              {templateLoading ? 'Downloading…' : 'Download Excel template'}
+            </button>
+          ) : null}
           <button
             className="btn btn-primary"
             onClick={openAdd}

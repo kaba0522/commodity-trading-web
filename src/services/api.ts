@@ -25,10 +25,13 @@ export const isBackendConfigured = () => BASE_URL.length > 0;
 export class ApiError extends Error {
   status: number;
   code: string;
-  constructor(status: number, code: string, message: string) {
+  /** Optional structured diagnostics, e.g. per-row Excel errors. */
+  details?: unknown;
+  constructor(status: number, code: string, message: string, details?: unknown) {
     super(message);
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -51,11 +54,21 @@ function expireSession() {
   onAuthExpired?.();
 }
 
-function parseErrorBody(body: unknown, status: number): { code: string; message: string } {
+function parseErrorBody(
+  body: unknown,
+  status: number,
+): { code: string; message: string; details?: unknown } {
   if (body && typeof body === 'object') {
-    const b = body as { error?: { code?: string; message?: string }; message?: string };
+    const b = body as {
+      error?: { code?: string; message?: string; details?: unknown };
+      message?: string;
+    };
     if (b.error && (b.error.message || b.error.code)) {
-      return { code: b.error.code ?? `HTTP_${status}`, message: b.error.message ?? `Request failed (${status})` };
+      return {
+        code: b.error.code ?? `HTTP_${status}`,
+        message: b.error.message ?? `Request failed (${status})`,
+        ...(b.error.details !== undefined ? { details: b.error.details } : {}),
+      };
     }
     if (typeof b.message === 'string') return { code: `HTTP_${status}`, message: b.message };
   }
@@ -148,8 +161,8 @@ async function requestBlob(path: string, retry = true): Promise<Blob> {
     } catch {
       body = null;
     }
-    const { code, message } = parseErrorBody(body, res.status);
-    throw new ApiError(res.status, code, message);
+    const { code, message, details } = parseErrorBody(body, res.status);
+    throw new ApiError(res.status, code, message, details);
   }
   return res.blob();
 }
@@ -179,8 +192,8 @@ async function request<T>(path: string, init: RequestInit = {}, retry = true): P
 
   const body = await readBody(res);
   if (!res.ok) {
-    const { code, message } = parseErrorBody(body, res.status);
-    throw new ApiError(res.status, code, message);
+    const { code, message, details } = parseErrorBody(body, res.status);
+    throw new ApiError(res.status, code, message, details);
   }
   return unwrap<T>(body);
 }
@@ -216,17 +229,17 @@ async function requestWithMeta<T>(
   }
   const body = await readBody(res);
   if (!res.ok) {
-    const { code, message } = parseErrorBody(body, res.status);
-    throw new ApiError(res.status, code, message);
+    const { code, message, details } = parseErrorBody(body, res.status);
+    throw new ApiError(res.status, code, message, details);
   }
   const raw = body as { data: T; meta?: PageMeta };
   return { data: raw?.data as T, meta: raw?.meta };
 }
 
-export function buildQuery(params: Record<string, string | number | undefined>): string {
+export function buildQuery(params: Record<string, string | number | boolean | undefined | null>): string {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
-    if (v !== undefined && v !== '') q.set(k, String(v));
+    if (v !== undefined && v !== null && v !== '') q.set(k, String(v));
   }
   const s = q.toString();
   return s ? `?${s}` : '';

@@ -55,6 +55,9 @@ const BrokersPage = lazy(() =>
 const CommissionsPage = lazy(() =>
   import('../features/commissions/CommissionsPage').then((m) => ({ default: m.CommissionsPage })),
 );
+const NotificationsPage = lazy(() =>
+  import('../features/notifications/NotificationsPage').then((m) => ({ default: m.NotificationsPage })),
+);
 
 function page(element: React.ReactNode) {
   return <Suspense fallback={<PageLoader />}>{element}</Suspense>;
@@ -105,6 +108,7 @@ export const router = createBrowserRouter(
             { path: 'freight', element: page(<FreightPage />) },
             { path: 'brokers', element: page(<BrokersPage />) },
             { path: 'commissions', element: page(<CommissionsPage />) },
+            { path: 'notifications', element: page(<NotificationsPage />) },
             { path: '*', element: <NotFoundPage /> },
           ],
         },

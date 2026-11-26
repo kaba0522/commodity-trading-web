@@ -149,6 +149,7 @@ function LiveAuditPage({ registerPrimaryAction }: AuditOutletContext) {
   const [listError, setListError] = useState<string | null>(null);
   const [actorUserId, setActorUserId] = useState('');
   const [action, setAction] = useState('');
+  const [category, setCategory] = useState('');
   const [entity, setEntity] = useState('');
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -179,6 +180,7 @@ function LiveAuditPage({ registerPrimaryAction }: AuditOutletContext) {
     void auditLogsApi.list({
       actorUserId: actorUserId || undefined,
       action: action || undefined,
+      category: category || undefined,
       entity: entity || undefined,
       q: debouncedSearch || undefined,
       page,
@@ -203,7 +205,7 @@ function LiveAuditPage({ registerPrimaryAction }: AuditOutletContext) {
       if (active) setLoading(false);
     });
     return () => { active = false; };
-  }, [actorUserId, action, entity, debouncedSearch, page]);
+  }, [actorUserId, action, category, entity, debouncedSearch, page]);
 
   const resetPage = <T,>(setter: (value: T) => void, value: T) => {
     setter(value);
@@ -218,6 +220,7 @@ function LiveAuditPage({ registerPrimaryAction }: AuditOutletContext) {
       const allEntries = await fetchAllAuditEntries({
         actorUserId: actorUserId || undefined,
         action: action || undefined,
+        category: category || undefined,
         entity: entity || undefined,
         q: debouncedSearch || undefined,
       });
@@ -251,7 +254,7 @@ function LiveAuditPage({ registerPrimaryAction }: AuditOutletContext) {
     } finally {
       exportInProgress.current = false;
     }
-  }, [actorUserId, action, entity, debouncedSearch, exportCsv, flash]);
+  }, [actorUserId, action, category, entity, debouncedSearch, exportCsv, flash]);
 
   useEffect(() => {
     registerPrimaryAction(() => { void exportAuditLog(); });
@@ -292,6 +295,19 @@ function LiveAuditPage({ registerPrimaryAction }: AuditOutletContext) {
         >
           <option value="">All entities</option>
           {(filterOptions?.entities ?? []).map((value) => <option key={value} value={value}>{value}</option>)}
+        </select>
+        <select
+          className="input"
+          value={category}
+          onChange={(event) => resetPage(setCategory, event.target.value)}
+          style={{ height: 34, width: 160, fontSize: 12.5 }}
+          aria-label="Filter by category"
+        >
+          <option value="">All categories</option>
+          <option value="commission">Commission</option>
+          {(filterOptions?.categories ?? [])
+            .filter((value) => value.toLowerCase() !== 'commission')
+            .map((value) => <option key={value} value={value}>{value}</option>)}
         </select>
         <input
           className="input"

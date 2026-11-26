@@ -18,6 +18,7 @@ export const NAV: NavItem[] = [
   { key: 'negotiations', label: 'Negotiations', badge: '' },
   { key: 'trades', label: 'Trades & brokerage', badge: '' },
   { key: 'audit', label: 'Audit log', badge: '' },
+  { key: 'notifications', label: 'Notifications', badge: '' },
   { key: 'freight', label: 'Freight', badge: '' },
   { key: 'settings', label: 'Settings', badge: '' },
 ];
@@ -28,12 +29,13 @@ export const PAGES: Record<string, [title: string, subtitle: string, action: str
   listings: ['Listings oversight', 'Sell listings and buy requirements in one table', 'Export Excel'],
   'bulk-listings': ['Listing tools', 'Add one listing, or import many from the Excel template', ''],
   negotiations: ['Negotiations', 'Live offer threads between buyers and sellers', 'Export thread'],
-  trades: ['Trades & brokerage', 'Closed trades and what each broker earned', 'Log offline trade'],
+  trades: ['Trades & brokerage', 'Closed trades and what each broker earned', 'Fill commission'],
   brokers: ['Brokers', 'Manage brokers and their own commodity / category rates', 'Add broker'],
   commissions: ['Category commissions', 'Default broker commission by commodity category', ''],
   settings: ['Settings', 'Platform-wide rules, expiry and terms', ''],
   commodities: ['Commodity setup', 'Manage categories, commodities and qualities', ''],
   audit: ['Audit log', 'Every admin action, attributable and reversible', 'Export log'],
+  notifications: ['Notifications', 'Delivery attempts across SMS, WhatsApp, push and email', ''],
   freight: ['Freight management', 'Origin → destination road-freight rates, per quintal', 'Upload freight sheet'],
 };
 

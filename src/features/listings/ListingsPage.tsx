@@ -55,7 +55,7 @@ export function ListingsPage() {
   const [createQualitiesLoading, setCreateQualitiesLoading] = useState(false);
   const [createCommodityId, setCreateCommodityId] = useState('');
   const [createQualityId, setCreateQualityId] = useState('');
-  const [createItemName, setCreateItemName] = useState('');
+  const [createSellerQuality, setCreateSellerQuality] = useState('');
   const [createQuantity, setCreateQuantity] = useState('');
   const [createWeight, setCreateWeight] = useState('');
   const [createPrice, setCreatePrice] = useState('');
@@ -254,7 +254,7 @@ export function ListingsPage() {
   const closeCreate = () => {
     setCreateOpen(false);
     setCreateError(null);
-    setCreateItemName('');
+    setCreateSellerQuality('');
   };
 
   const submitCreate = async () => {
@@ -311,7 +311,7 @@ export function ListingsPage() {
         setCreateError('Enter payment terms because this seller has no default payment terms.');
         return;
       }
-      if (createItemName.trim()) sellBody.itemName = createItemName.trim();
+      if (createSellerQuality.trim()) sellBody.sellerQuality = createSellerQuality.trim();
       if (createNotes.trim()) sellBody.notes = createNotes.trim();
       body = sellBody;
     } else {
@@ -624,7 +624,7 @@ export function ListingsPage() {
                   setCreateCategoryId(event.target.value);
                   setCreateCommodityId('');
                   setCreateQualityId('');
-                  setCreateItemName('');
+                  setCreateSellerQuality('');
                 }}
               >
                 <option value="">{createCategoriesLoading ? 'Loading categories…' : 'Choose a category'}</option>
@@ -643,7 +643,7 @@ export function ListingsPage() {
                 onChange={(event) => {
                   setCreateCommodityId(event.target.value);
                   setCreateQualityId('');
-                  setCreateItemName('');
+                  setCreateSellerQuality('');
                 }}
               >
                 <option value="">{createCommoditiesLoading ? 'Loading…' : 'Choose a commodity'}</option>
@@ -683,15 +683,16 @@ export function ListingsPage() {
             </Field>
           </div>
           {createSide === 'SELL' ? (
-            <Field label="Brand / quality name">
+            <Field label="Seller quality / brand">
               <input
                 className="input"
                 placeholder="Your own Brand / Quality Name"
-                value={createItemName}
-                onChange={(event) => setCreateItemName(event.target.value)}
+                maxLength={100}
+                value={createSellerQuality}
+                onChange={(event) => setCreateSellerQuality(event.target.value)}
               />
               <div className="listing-field-note">
-                Optional free-text name for your stock. Use it when the quality list doesn’t match your brand.
+                Optional free-text name for your stock (max 100 characters). Use it when the quality list doesn’t match your brand.
               </div>
             </Field>
           ) : null}

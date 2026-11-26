@@ -30,8 +30,14 @@ export interface BackendUser {
   roles: string[];
   status: string;
   city: string | null;
+  firmNotes?: string | null;
+  defaultPaymentTerms?: number | null;
+  defaultWeightKg?: number | null;
+  invitedBy?: string | null;
   tosAcceptedVersion: number | null;
   tosAcceptedAt: string | null;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface VerifyOtpResult {
@@ -47,14 +53,48 @@ export const authApi = {
   /** POST /auth/verify-otp { phone, otp } — note the field is `otp`. */
   verifyOtp: (phoneE164: string, otp: string) =>
     api.post<VerifyOtpResult>('/auth/verify-otp', { phone: phoneE164, otp }),
+  /** POST /auth/refresh { refreshToken } — returns a fresh access token only. */
+  refresh: (refreshToken: string) =>
+    api.post<{ accessToken: string }>('/auth/refresh', { refreshToken }),
   /** POST /auth/logout { refreshToken } — revokes the token server-side. */
   logout: (refreshToken: string) =>
     api.post<{ message: string }>('/auth/logout', { refreshToken }),
 };
 
+/* ---------- users / profile (routes/users.js) ---------- */
+
+export interface BackendUserPickerFilters {
+  search?: string;
+  role?: 'buyer' | 'seller' | 'broker' | 'admin';
+  status?: 'active' | 'suspended' | 'deactivated';
+  page?: number;
+  limit?: number;
+}
+
+export interface BackendUserProfilePatch {
+  name?: string;
+  firmName?: string;
+  city?: string;
+  firmNotes?: string;
+  defaultPaymentTerms?: number | null;
+  defaultWeightKg?: number;
+}
+
+export const usersApi = {
+  /** GET /users — admin picker; only users who have logged in at least once. */
+  list: (f: BackendUserPickerFilters = {}) =>
+    api.getPage<BackendUser[]>(`/users${buildQuery({
+      search: f.search, role: f.role, status: f.status, page: f.page, limit: f.limit,
+    })}`),
+  /** GET /users/me — the logged-in account's own profile. */
+  me: () => api.get<BackendUser>('/users/me'),
+  /** PATCH /users/me — self-service profile edit. */
+  updateMe: (patch: BackendUserProfilePatch) => api.patch<BackendUser>('/users/me', patch),
+};
+
 /* ---------- invites (routes/invites.js — admin OR broker) ---------- */
 
-export type RoleHint = 'buyer' | 'seller';
+export type RoleHint = 'buyer' | 'seller' | 'broker';
 
 export interface BackendInvite {
   id: string;
@@ -111,13 +151,23 @@ export interface BackendListing {
   qualityId: string | null;
   itemName: string;
   quality: string | null;
+  /** Seller's own brand (SELL only). BUY rows always carry null. */
+  sellerQuality: string | null;
   quantityBags: number | null;
+  /** Remaining bags after trades — a new quantity save resets this value. */
+  availabilityBags: number | null;
   weightKg: number | null;
   price: number | null;
   currency: string;
+  photoUrls: string[];
+  videoUrls: string[];
+  moisture: string | null;
+  color: string | null;
+  size: string | null;
+  paymentTerms: number | null;
+  notes: string | null;
   status: BackendListingStatus;
   priceValidUntil: string | null;
-  paymentTerms: number | null;
   createdAt: string;
   user?: BackendListingUser;
 }
@@ -155,7 +205,12 @@ export interface ListingFilters {
   status?: string;
   categoryId?: string;
   commodityId?: string;
+  userId?: string;
   itemName?: string;
+  createdFrom?: string;
+  createdTo?: string;
+  minPrice?: number;
+  maxPrice?: number;
   page?: number;
   limit?: number;
 }
@@ -164,8 +219,8 @@ interface ListingCreateBase {
   ownerUserId?: string;
   categoryId: string;
   commodityId: string;
-  /** Optional — omit when the listing is not tied to a specific quality. */
-  qualityId?: string;
+  /** Optional — omit or null when the listing has no admin-defined quality. */
+  qualityId?: string | null;
   quantityBags: number;
 }
 
@@ -173,25 +228,29 @@ export type ListingCreateBody =
   | (ListingCreateBase & { side: 'BUY' })
   | (ListingCreateBase & {
   side: 'SELL';
-  /** Free-text brand / quality name for the seller's stock. */
-  itemName?: string;
+  /** Seller's own free-text brand — NOT the admin quality dropdown. */
+  sellerQuality?: string | null;
   weightKg?: number | null;
+  /** Omit (or null) for "not available today" / status na. */
   price?: number | null;
   photoUrls?: string[];
   videoUrls?: string[];
-  moisture?: string;
-  color?: string;
-  size?: string;
-  paymentTerms?: number;
-  notes?: string;
+  moisture?: string | null;
+  color?: string | null;
+  size?: string | null;
+  /** Omit / null / "" to copy the owner's profile default. */
+  paymentTerms?: number | null;
+  notes?: string | null;
 });
 
 export interface BulkConfirmListingRow {
   rowIndex: number;
   categoryId: string;
   commodityId: string;
-  qualityId: string;
+  /** Optional — omit, null or "" for no quality. */
+  qualityId?: string | null;
   quantityBags: number;
+  /** SELL-only fields; a BUY row must not carry them. */
   weightKg?: number | null;
   price?: number | null;
   paymentTerms?: number | null;
@@ -199,6 +258,7 @@ export interface BulkConfirmListingRow {
   moisture?: string | null;
   color?: string | null;
   size?: string | null;
+  sellerQuality?: string | null;
 }
 
 export interface BulkConfirmListingsResult {
@@ -208,7 +268,7 @@ export interface BulkConfirmListingsResult {
 }
 
 /** How a sheet cell was matched to the live taxonomy. */
-export type BulkNameMatch = 'exact' | 'fuzzy' | 'unresolved';
+export type BulkNameMatch = 'exact' | 'fuzzy' | 'unresolved' | 'none';
 
 export interface BulkNameSuggestion {
   id: string;
@@ -238,6 +298,7 @@ export interface BulkUploadResolved {
   moisture?: string | null;
   color?: string | null;
   size?: string | null;
+  sellerQuality?: string | null;
 }
 
 export interface BulkUploadRow {
@@ -260,17 +321,22 @@ export interface BulkUploadResult {
 export interface ListingUpdateBody {
   categoryId?: string;
   commodityId?: string;
-  qualityId?: string;
+  /** null clears the quality; omitting keeps the current one. */
+  qualityId?: string | null;
   quantityBags?: number;
   weightKg?: number;
+  /** SELL only — must be a positive number; omitting keeps the price. */
   price?: number;
-  paymentTerms?: number;
+  /** null / "" re-applies the owner's current profile default. */
+  paymentTerms?: number | null;
   photoUrls?: string[];
   videoUrls?: string[];
-  moisture?: string;
-  color?: string;
-  size?: string;
-  notes?: string;
+  moisture?: string | null;
+  color?: string | null;
+  size?: string | null;
+  notes?: string | null;
+  /** SELL only — string sets it, null / "" clears it. */
+  sellerQuality?: string | null;
 }
 
 export const listingsApi = {
@@ -281,7 +347,9 @@ export const listingsApi = {
   list: (f: ListingFilters) =>
     api.getPage<BackendListing[]>(`/listings${buildQuery({
       side: f.side, status: f.status, categoryId: f.categoryId,
-      commodityId: f.commodityId, itemName: f.itemName,
+      commodityId: f.commodityId, userId: f.userId, itemName: f.itemName,
+      createdFrom: f.createdFrom, createdTo: f.createdTo,
+      minPrice: f.minPrice, maxPrice: f.maxPrice,
       page: f.page, limit: f.limit,
     })}`),
   /** POST /listings — qualityId is optional; submit a UUID when set, never its label. */
@@ -289,7 +357,7 @@ export const listingsApi = {
     api.post<BackendListing>('/listings', body),
   /**
    * GET /listings/template?side= — binary .xlsx workbook with live-taxonomy
-   * dropdowns. SELL (default) has 11 columns; BUY has 4.
+   * dropdowns. SELL (default) has 12 columns (incl. Seller Quality); BUY has 4.
    */
   downloadTemplate: (side: BackendListingSide) =>
     api.getBlob(`/listings/template${buildQuery({ side })}`),
@@ -318,6 +386,21 @@ export const listingsApi = {
       side,
       ...(ownerUserId ? { ownerUserId } : {}),
     }),
+  /**
+   * PATCH /listings/bulk-price — delta applies to all of your own SELL rows
+   * when listingIds is omitted; set-many updates a distinct price/qty per row.
+   */
+  bulkPrice: (body: {
+    mode: 'delta';
+    listingIds?: string[];
+    value: number;
+  } | {
+    mode: 'set-many';
+    updates: Array<{ listingId: string; price?: number; quantityBags?: number }>;
+  }) => api.patch<{
+    updated: BackendListing[];
+    skipped: Array<{ id: string; reason: string }>;
+  }>('/listings/bulk-price', body),
   /** GET /listings/:id */
   getById: (id: string) => api.get<BackendListing>(`/listings/${id}`),
   /** PATCH /listings/:id — admins may edit on behalf of the owner; edits are audited. */
@@ -331,11 +414,33 @@ export const listingsApi = {
    * SELL: send { price } to restore as active, or omit it to restore as N/A.
    * BUY: omit the body (sending a price is rejected).
    */
-  restore: (id: string, body?: { price: number }) =>
+  restore: (id: string, body?: { price: number | null }) =>
     api.patch<BackendListing>(`/listings/${id}/restore`, body),
   /** PATCH /listings/:id/force-expire — admin only. */
   forceExpire: (id: string) =>
     api.patch<BackendListing>(`/listings/${id}/force-expire`, {}),
+};
+
+/* ---------- media upload signatures (photos, videos, voice notes) ---------- */
+
+export type MediaResourceType = 'image' | 'video' | 'audio';
+
+export interface MediaSignResult {
+  uploadUrl: string;
+  apiKey: string;
+  signature: string;
+  timestamp: number;
+  folder: string;
+  allowed_formats: string;
+}
+
+export const mediaApi = {
+  /**
+   * POST /media/sign — image/video for listings, audio for chat voice notes.
+   * Audio is signed against Cloudinary's video endpoint (folder voice/<userId>).
+   */
+  sign: (resourceType: MediaResourceType) =>
+    api.post<MediaSignResult>('/media/sign', { resourceType }),
 };
 
 /* ---------- listing activity directory (derived from listing owners) ---------- */
@@ -444,6 +549,22 @@ export interface FreightFilters {
   limit?: number;
 }
 
+export interface FreightUploadRow {
+  rowNumber: number;
+  valid: boolean;
+  errors: string[];
+  action: 'create' | 'update' | null;
+  data: {
+    originName: string;
+    destinationName: string;
+    priceLow: number | null;
+    priceHigh: number | null;
+    unit: string;
+    truckCapacity: string | null;
+  } | null;
+  previous: { priceLow: number | null; priceHigh: number | null } | null;
+}
+
 export interface FreightUploadPreview {
   summary: {
     totalRows: number;
@@ -452,12 +573,16 @@ export interface FreightUploadPreview {
     invalidRows: number;
     canCommit: boolean;
   };
-  rows: Array<{
-    rowNumber: number;
-    valid: boolean;
-    errors: string[];
-    action: 'create' | 'update' | null;
-  }>;
+  rows: FreightUploadRow[];
+}
+
+export interface FreightRouteBody {
+  originName?: string;
+  destinationName?: string;
+  priceLow?: number | null;
+  priceHigh?: number | null;
+  unit?: string;
+  truckCapacity?: string | null;
 }
 
 export const freightApi = {
@@ -469,21 +594,11 @@ export const freightApi = {
       page: f.page,
       limit: f.limit,
     })}`),
-  /** POST /freight — admin only. */
-  create: (body: {
-    originName: string;
-    destinationName: string;
-    priceLow: number;
-    priceHigh: number;
-    unit: string;
-    truckCapacity: string | null;
-  }) => api.post<BackendFreightRoute>('/freight', body),
-  /** PATCH /freight/:id — admin only. */
-  update: (id: string, body: {
-    priceLow?: number;
-    priceHigh?: number;
-    truckCapacity?: string | null;
-  }) => api.patch<BackendFreightRoute>(`/freight/${id}`, body),
+  /** POST /freight — admin only; send priceLow and/or priceHigh. */
+  create: (body: FreightRouteBody) => api.post<BackendFreightRoute>('/freight', body),
+  /** PATCH /freight/:id — admin only; any subset of route fields. */
+  update: (id: string, body: FreightRouteBody) =>
+    api.patch<BackendFreightRoute>(`/freight/${id}`, body),
   /** DELETE /freight/:id — admin only, 204. */
   remove: (id: string) => api.del(`/freight/${id}`),
   /** POST /freight/upload/preview — admin only; multipart field `file`. */
@@ -498,6 +613,8 @@ export const freightApi = {
     body.append('file', file);
     return api.postForm<{ created: number; updated: number; totalRows: number }>('/freight/upload/commit', body);
   },
+  /** GET /freight/template — admin only binary .xlsx download. */
+  downloadTemplate: () => api.getBlob('/freight/template'),
 };
 
 /* ---------- settings (routes/settings.js — read: authed, PATCH: admin) ---------- */
@@ -508,6 +625,12 @@ export interface BackendSetting {
   updatedBy: string | null;
   updatedAt: string;
 }
+
+export type KnownSettingKey =
+  | 'price_expiry_time' | 'freight_expiry_time'
+  | 'offer_expiry_time' | 'market_open_time'
+  | 'offer_cutoff_hours' | 'max_counters_per_side'
+  | 'min_offer_pct' | 'notification_max_attempts';
 
 export interface SettingFilters {
   key?: string;
@@ -535,20 +658,25 @@ export interface BackendCategory {
   name: string;
   commodityCount?: number;
   commoditiesWithoutQualities?: number;
+  listingCount?: number;
   createdAt?: string;
 }
 
+export type CategoryFilter =
+  | 'all' | 'ready' | 'withListings' | 'noCommodity' | 'noQuality' | 'noListings';
+
 export interface CategoryFilters {
+  filter?: CategoryFilter;
   name?: string;
   page?: number;
   limit?: number;
 }
 
 export const categoriesApi = {
-  /** GET /commodity-categories?name=&page=&limit= */
+  /** GET /commodity-categories?filter=&name=&page=&limit= */
   list: (f: CategoryFilters = {}) =>
     api.getPage<BackendCategory[]>(`/commodity-categories${buildQuery({
-      name: f.name, page: f.page, limit: f.limit ?? 100,
+      filter: f.filter, name: f.name, page: f.page, limit: f.limit ?? 100,
     })}`),
   /** POST /commodity-categories { name } — admin only. */
   create: (name: string) =>
@@ -672,7 +800,8 @@ export interface BackendBrokerUser {
 export type BackendCommissionType = 'per_bag' | 'percent';
 export type BackendLoginStatus = 'logged_in' | 'invite_pending' | 'inactive' | 'no_invite';
 export type BackendCommissionLevel = 'category' | 'commodity';
-export type BackendCommissionStatus = 'set' | 'not_set' | 'none';
+/** `broker_pending` is returned while the buyer has not chosen a broker yet. */
+export type BackendCommissionStatus = 'set' | 'not_set' | 'broker_pending' | 'none';
 export type BackendCommissionSource =
   | 'broker_commodity' | 'broker_category' | 'category_default' | 'manual';
 
@@ -722,42 +851,70 @@ export interface BackendTradeParty {
   id: string;
   name: string | null;
   firmName: string | null;
-  phone: string;
-  city: string | null;
+  phone?: string | null;
+  city?: string | null;
+}
+
+export interface BackendTradeBroker {
+  id: string;
+  name: string | null;
+  phone?: string | null;
+}
+
+/** The trade embeds the listing summary; there is no top-level `commodity`. */
+export interface BackendTradeListing {
+  id: string;
+  itemName: string;
+  side?: string;
+  status?: string;
+  weightKg?: number | null;
+  category?: { id: string; name: string } | null;
+  commodity?: { id: string; name: string } | null;
+  quality?: { id: string; name: string } | null;
 }
 
 export interface BackendTrade {
   id: string;
   negotiationId: string;
+  listingId: string;
   buyerId: string;
   sellerId: string;
   commodityId: string;
   quality: string | null;
   finalPrice: number;
   quantityBags: number;
-  brokerId: string;
-  brokerNameFreetext: string | null;
-  isSelf: boolean;
+  paymentTerms: number | null;
   status: 'confirmed' | 'cancelled';
   confirmedAt: string | null;
-  dealMsgSentAt: string | null;
+  brokerId: string | null;
+  broker: BackendTradeBroker | null;
+  isSelf: boolean;
+  brokerSelectedAt?: string | null;
+  brokerSelectedById?: string | null;
+  brokerPending?: boolean;
+  buyerCanChooseBroker?: boolean;
   cancelledAt: string | null;
-  cancelledByAdminId: string | null;
+  cancelReason?: string | null;
+  cancelledByAdmin?: boolean | null;
   commissionStatus: BackendCommissionStatus;
   commissionType: BackendCommissionType | null;
   commissionRate: number | null;
   commissionAmount: number | null;
   commissionCategoryId: string | null;
   commissionSource: BackendCommissionSource | null;
-  commissionSetById: string | null;
-  commissionSetAt: string | null;
+  commissionSetById?: string | null;
+  commissionSetAt?: string | null;
+  uiStatus?: string;
+  myRole?: string | null;
   buyer: BackendTradeParty;
   seller: BackendTradeParty;
-  commodity: {
-    id: string;
-    name: string;
-    category: { id: string; name: string };
-  };
+  listing: BackendTradeListing;
+  /** Older backend versions returned a top-level commodity instead. */
+  commodity?: { id: string; name: string } | null;
+  /** Older backend versions used these fields. */
+  brokerNameFreetext?: string | null;
+  dealMsgSentAt?: string | null;
+  cancelledByAdminId?: string | null;
 }
 
 export interface CommissionRateBody {
@@ -883,10 +1040,250 @@ export const brokerCommissionsApi = {
     ),
 };
 
-/** §22C — admin fills in a trade whose commission was not_set at confirmation. */
+export interface TradeFilters {
+  status?: 'confirmed' | 'cancelled';
+  commissionStatus?: BackendCommissionStatus;
+  brokerId?: string;
+  buyerId?: string;
+  sellerId?: string;
+  from?: string;
+  to?: string;
+  page?: number;
+  limit?: number;
+}
+
+/**
+ * PATCH /trades/:id/broker — once-only choice by the buyer.
+ * Pass `isSelf: true` (or a null brokerId) to trade without a broker; admins may
+ * use this to reassign a broker later.
+ */
+export type TradeBrokerBody = {
+  brokerId?: string | null;
+  isSelf?: boolean;
+  brokerNameFreetext?: string | null;
+};
+
+/** §22C — admin trade list, broker choice, cancellation and commission fill-in. */
 export const tradesApi = {
+  /** GET /trades/me — the logged-in user's (buyer/seller/broker) trades. */
+  mine: (f: TradeFilters = {}) =>
+    api.getPage<BackendTrade[]>(`/trades/me${buildQuery({
+      status: f.status, commissionStatus: f.commissionStatus,
+      brokerId: f.brokerId, buyerId: f.buyerId, sellerId: f.sellerId,
+      from: f.from, to: f.to, page: f.page, limit: f.limit,
+    })}`),
+  /** GET /trades — admin-only list of every trade. */
+  list: (f: TradeFilters = {}) =>
+    api.getPage<BackendTrade[]>(`/trades${buildQuery({
+      status: f.status, commissionStatus: f.commissionStatus,
+      brokerId: f.brokerId, buyerId: f.buyerId, sellerId: f.sellerId,
+      from: f.from, to: f.to, page: f.page, limit: f.limit,
+    })}`),
+  /** GET /trades/:id */
+  getById: (id: string) => api.get<BackendTrade>(`/trades/${id}`),
+  /** PATCH /trades/:id/broker — select a broker or Self. */
+  setBroker: (id: string, body: TradeBrokerBody) =>
+    api.patch<BackendTrade>(`/trades/${id}/broker`, body),
+  /** POST /trades/:id/cancel — admin only. */
+  cancel: (id: string) => api.post<BackendTrade>(`/trades/${id}/cancel`, {}),
+  /** PATCH /trades/:id/commission — admin fills in not_set commission. */
   setCommission: (tradeId: string, body: CommissionRateBody) =>
     api.patch<BackendTradeCommissionResult>(`/trades/${tradeId}/commission`, body),
+};
+
+/* ---------- negotiations (admin oversight + on-behalf actions) ---------- */
+
+export type BackendNegotiationStatus =
+  | 'open' | 'closed' | 'declined' | 'expired'
+  /** Older backend versions used these names. */
+  | 'active' | 'stalled' | 'near_expiry' | 'completed' | 'cancelled';
+export type BackendNegotiationRole = 'buyer' | 'seller' | 'admin';
+
+export interface BackendNegotiationParty {
+  id: string;
+  name: string | null;
+  firmName: string | null;
+  phone?: string;
+}
+
+export interface BackendNegotiationListing {
+  id: string;
+  itemName: string;
+  side?: string;
+  status?: string;
+  category?: { id: string; name: string } | null;
+  commodity?: { id: string; name: string } | null;
+  quality?: { id: string; name: string } | null;
+  weightKg?: number | null;
+  price: number | null;
+  priceValidUntil?: string | null;
+  quantityBags: number | null;
+  availabilityBags?: number | null;
+}
+
+export interface BackendNegotiationOffer {
+  id: string;
+  byUserId: string | null;
+  price: number;
+  bagsRequested?: number | null;
+  type: 'offer' | 'counter' | string;
+  status: string;
+  counterNumber?: number;
+  isSystem?: boolean;
+  onBehalf?: boolean;
+  onBehalfByAdmin?: string | null;
+  messageText?: string | null;
+  voiceNoteUrl?: string | null;
+  expiresAt?: string | null;
+  respondedAt?: string | null;
+  createdAt: string;
+  /** Older backend versions used these fields. */
+  byRole?: BackendNegotiationRole;
+  quantityBags?: number | null;
+}
+
+export interface BackendNegotiationMessage {
+  id: string;
+  senderId: string | null;
+  type: 'text' | 'offer_card' | 'counter_card' | 'system_event' | string;
+  content: string | null;
+  offerId: string | null;
+  onBehalf?: boolean;
+  onBehalfByAdmin?: string | null;
+  createdAt: string;
+  /** Older backend versions used these fields. */
+  senderUserId?: string | null;
+  senderRole?: BackendNegotiationRole;
+  body?: string;
+}
+
+export interface BackendNegotiationCounter {
+  max: number;
+  buyer: { used: number; left: number };
+  seller: { used: number; left: number };
+}
+
+export interface BackendNegotiation {
+  id: string;
+  status: BackendNegotiationStatus;
+  closeReason?: string | null;
+  closedById?: string | null;
+  initiatedById?: string | null;
+  turnUserId?: string | null;
+  myRole?: string | null;
+  isMyTurn?: boolean;
+  counters?: BackendNegotiationCounter | null;
+  expiresAt: string | null;
+  closedAt?: string | null;
+  createdAt: string;
+  updatedAt?: string;
+  buyer: BackendNegotiationParty;
+  seller: BackendNegotiationParty;
+  listing?: BackendNegotiationListing | null;
+  /** Only the detail endpoint returns the full arrays; the list returns latestOffer. */
+  messages?: BackendNegotiationMessage[];
+  offers?: BackendNegotiationOffer[];
+  latestOffer?: BackendNegotiationOffer | null;
+  trade?: BackendTrade | null;
+  /** Older backend versions used these fields. */
+  listingId?: string;
+  buyerId?: string;
+  sellerId?: string;
+  currentPrice?: number | null;
+  quantityBags?: number | null;
+  lastOffer?: BackendNegotiationOffer | null;
+}
+
+export interface NegotiationFilters {
+  /** The admin ledger needs `scope=all`; the default only returns the caller's threads. */
+  scope?: 'all' | 'mine';
+  status?: BackendNegotiationStatus;
+  buyerId?: string;
+  sellerId?: string;
+  listingId?: string;
+  q?: string;
+  page?: number;
+  limit?: number;
+}
+
+/** On-behalf actions act as the given user and are attributed in the audit log. */
+export const negotiationsApi = {
+  /** GET /negotiations — admin-only oversight list. */
+  list: (f: NegotiationFilters = {}) =>
+    api.getPage<BackendNegotiation[]>(`/negotiations${buildQuery({
+      scope: f.scope, status: f.status, buyerId: f.buyerId, sellerId: f.sellerId,
+      listingId: f.listingId, q: f.q, page: f.page, limit: f.limit,
+    })}`),
+  /** GET /negotiations/:id — full thread, offers and parties. */
+  getById: (id: string) => api.get<BackendNegotiation>(`/negotiations/${id}`),
+  /** POST /negotiations/:id/messages — nudge as admin or on behalf of a party. */
+  sendMessage: (id: string, body: { message: string; onBehalfOfUserId?: string }) =>
+    api.post<BackendNegotiationMessage>(`/negotiations/${id}/messages`, body),
+  /** POST /negotiations/:id/offers — relay a counter on behalf of buyer or seller. */
+  relayOffer: (id: string, body: {
+    price: number;
+    side: 'buyer' | 'seller';
+    onBehalfOfUserId: string;
+  }) => api.post<BackendNegotiationOffer>(`/negotiations/${id}/offers`, body),
+  /** POST /negotiations/:id/accept — accept an offer on behalf of a party. */
+  acceptOffer: (id: string, body: { offerId?: string; onBehalfOfUserId: string }) =>
+    api.post<BackendNegotiation>(`/negotiations/${id}/accept`, body),
+  /** POST /negotiations/:id/buy-now — no on-behalf variant exists. */
+  buyNow: (id: string) => api.post<BackendTrade>(`/negotiations/${id}/buy-now`, {}),
+  /** POST /negotiations/:id/cancel — admin only. */
+  cancel: (id: string) => api.post<BackendNegotiation>(`/negotiations/${id}/cancel`, {}),
+};
+
+/* ---------- notifications (delivery queue) ---------- */
+
+export type BackendNotificationStatus = 'queued' | 'pending' | 'sent' | 'failed';
+
+/**
+ * The live delivery queue returns a template code and rendered SMS text. It
+ * does not return title/type/body/channel fields, so the UI must not rely on
+ * those names.
+ */
+export interface BackendNotification {
+  id: string;
+  user: {
+    id: string;
+    name: string | null;
+    firmName: string | null;
+    phone: string;
+  } | null;
+  template: string;
+  /** Fully rendered message, e.g. "New offer ₹950 for 20 bags". */
+  text: string;
+  payload?: Record<string, unknown>;
+  status: BackendNotificationStatus;
+  simulated: boolean;
+  attempts: number;
+  nextAttemptAt: string | null;
+  lastError: string | null;
+  createdAt: string;
+  sentAt: string | null;
+}
+
+export interface NotificationFilters {
+  status?: BackendNotificationStatus;
+  template?: string;
+  userId?: string;
+  page?: number;
+  limit?: number;
+}
+
+export const notificationsApi = {
+  /** GET /notifications — delivery attempts, newest first. */
+  list: (f: NotificationFilters = {}) =>
+    api.getPage<BackendNotification[]>(`/notifications${buildQuery({
+      status: f.status, template: f.template, userId: f.userId,
+      page: f.page, limit: f.limit,
+    })}`),
+  /** GET /notifications/failed — attempts that exhausted their retries. */
+  failed: (f: Omit<NotificationFilters, 'status'> = {}) =>
+    api.getPage<BackendNotification[]>(`/notifications/failed${buildQuery({
+      template: f.template, userId: f.userId, page: f.page, limit: f.limit,
+    })}`),
 };
 
 /* ---------- audit logs (routes/audit-logs.js — admin, read-only) ---------- */
@@ -914,6 +1311,8 @@ export interface BackendAuditEntry {
 export interface BackendAuditFilters {
   actorUserId?: string;
   action?: string;
+  /** Broad group, e.g. `commission`; combined with the more granular entity. */
+  category?: string;
   entity?: string;
   entityId?: string;
   q?: string;
@@ -925,6 +1324,7 @@ export interface BackendAuditFilters {
 
 export interface BackendAuditFilterOptions {
   actions: string[];
+  categories?: string[];
   entities: string[];
   actors: BackendAuditActor[];
 }
@@ -935,6 +1335,7 @@ export const auditLogsApi = {
     api.getPage<BackendAuditEntry[]>(`/audit-logs${buildQuery({
       actorUserId: filters.actorUserId,
       action: filters.action,
+      category: filters.category,
       entity: filters.entity,
       entityId: filters.entityId,
       q: filters.q,
@@ -961,6 +1362,8 @@ export const tosVersionsApi = {
   /** GET /tos-versions — admin only. */
   list: (page = 1, limit = 20) =>
     api.getPage<TosVersion[]>(`/tos-versions${buildQuery({ page, limit })}`),
+  /** GET /tos-versions/current — any authenticated user. */
+  current: () => api.get<TosVersion>('/tos-versions/current'),
   /** POST /tos-versions { effectiveDate, termsUrl, privacyUrl } — admin only. */
   publish: (body: { effectiveDate: string; termsUrl: string; privacyUrl: string }) =>
     api.post<TosVersion>('/tos-versions', body),

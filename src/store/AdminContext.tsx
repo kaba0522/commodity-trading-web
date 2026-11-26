@@ -28,15 +28,21 @@ import {
   listingsApi,
   freightApi,
   settingsApi,
+  negotiationsApi,
+  tradesApi,
   toE164Indian,
   tosVersionsApi,
-  userDirectoryApi,
+  usersApi,
   type BackendBroker,
   type BackendCategory,
   type BackendCommodity,
   type BackendQuality,
   type QualityBulkCreateResult,
-  type BackendDirectoryUser,
+  type BackendUser,
+  type BackendTrade,
+  type BackendNegotiation,
+  type BackendNegotiationOffer,
+  type BackendNegotiationRole,
   type BackendListing,
   type BackendListingStatus,
   type BackendFreightRoute,
@@ -108,10 +114,20 @@ interface AdminState {
   setRelayPrice: (v: string) => void;
   relaySide: 'as Seller' | 'as Buyer';
   setRelaySide: (v: 'as Seller' | 'as Buyer') => void;
-  nudge: () => void;
-  relay: () => void;
+  negotiationsLoading: boolean;
+  negotiationsError: string | null;
+  refreshNegotiations: () => Promise<void>;
+  nudge: () => Promise<void>;
+  relay: () => Promise<void>;
 
   trades: Trade[];
+  /** Raw backend trades, in the same order as `trades`, for row actions. */
+  liveTrades: BackendTrade[];
+  tradesLoading: boolean;
+  tradesError: string | null;
+  refreshTrades: () => Promise<void>;
+  cancelTrade: (id: string) => Promise<void>;
+  setTradeBroker: (id: string, body: { brokerId?: string | null; isSelf?: boolean }) => Promise<void>;
   exportCsv: (kind: 'trades' | 'listings' | 'generic', filename: string, rows: string[][]) => void;
   exportListingsWorkbook: () => Promise<void>;
 
@@ -386,6 +402,122 @@ function mapBackendBroker(b: BackendBroker): Broker {
   };
 }
 
+function mapBackendTrade(t: BackendTrade): Trade {
+  return {
+    code: t.id.slice(0, 8).toUpperCase(),
+    item: t.listing?.itemName || t.commodity?.name || '—',
+    seller: cleanDisplayName(t.seller?.firmName) || cleanDisplayName(t.seller?.name) || '—',
+    buyer: cleanDisplayName(t.buyer?.firmName) || cleanDisplayName(t.buyer?.name) || '—',
+    bags: t.quantityBags,
+    price: t.finalPrice,
+    broker: t.isSelf
+      ? 'Self'
+      : cleanDisplayName(t.broker?.name) || cleanDisplayName(t.brokerNameFreetext)
+        || (t.brokerId ? `Broker ${t.brokerId.slice(0, 6)}` : 'Broker pending'),
+  };
+}
+
+const NEGO_STATE: Record<string, Negotiation['state']> = {
+  open: 'Active',
+  active: 'Active',
+  ongoing: 'Active',
+  stalled: 'Stalled',
+  near_expiry: 'Near expiry',
+  closed: 'Completed',
+  completed: 'Completed',
+  declined: 'Completed',
+  expired: 'Completed',
+  cancelled: 'Completed',
+};
+
+function negoTime(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? ''
+    : date.toLocaleString('en-IN', {
+      day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit',
+    });
+}
+
+function negoRole(n: BackendNegotiation, userId: string | null | undefined): BackendNegotiationRole {
+  if (!userId) return 'admin';
+  if (userId === n.buyer?.id || userId === n.buyerId) return 'buyer';
+  if (userId === n.seller?.id || userId === n.sellerId) return 'seller';
+  return 'admin';
+}
+
+function negoWho(role: BackendNegotiationRole): string {
+  if (role === 'buyer') return 'Buyer';
+  if (role === 'seller') return 'Seller';
+  return 'Admin';
+}
+
+function negoOfferLabel(offer: BackendNegotiationOffer): string {
+  const bags = offer.bagsRequested ?? offer.quantityBags;
+  const price = `₹${offer.price.toLocaleString('en-IN')}`;
+  return bags ? `${price} · ${bags} bags` : price;
+}
+
+function mapBackendNegotiation(n: BackendNegotiation, index: number): Negotiation {
+  const state = NEGO_STATE[String(n.status).toLowerCase()] ?? 'Active';
+  const expiry = n.expiresAt ? new Date(n.expiresAt) : null;
+  const validExpiry = expiry && !Number.isNaN(expiry.getTime());
+  const offers = n.offers ?? [];
+  const offerById = new Map(offers.map((o) => [o.id, o]));
+
+  const thread = (n.messages ?? []).map((m) => {
+    if (m.type === 'system_event') {
+      return { who: 'System', side: 'admin' as const, price: m.content || 'Event', time: negoTime(m.createdAt) };
+    }
+    if (m.type === 'text') {
+      const role = negoRole(n, m.senderId ?? m.senderUserId);
+      return {
+        who: negoWho(role), side: role, price: m.content ?? m.body ?? '',
+        time: negoTime(m.createdAt),
+      };
+    }
+    const offer = m.offerId ? offerById.get(m.offerId) : null;
+    const role = negoRole(n, offer?.byUserId ?? m.senderId ?? m.senderUserId);
+    return {
+      who: negoWho(role), side: role,
+      price: offer ? negoOfferLabel(offer) : m.content ?? 'Offer',
+      time: negoTime(m.createdAt),
+    };
+  });
+
+  // The list endpoint has no messages/offers arrays. Fall back to its
+  // latestOffer so a row still shows something until its detail is loaded.
+  if (thread.length === 0) {
+    const fallback = offers[0] ?? n.latestOffer ?? n.lastOffer;
+    if (fallback) {
+      const role = negoRole(n, fallback.byUserId);
+      thread.push({
+        who: negoWho(role), side: role, price: negoOfferLabel(fallback),
+        time: negoTime(fallback.createdAt),
+      });
+    }
+  }
+
+  const hoursLeft = validExpiry && expiry
+    ? (expiry.getTime() - Date.now()) / 3_600_000
+    : Number.POSITIVE_INFINITY;
+
+  return {
+    id: index + 1,
+    item: n.listing?.itemName ?? '—',
+    seller: cleanDisplayName(n.seller?.firmName) || cleanDisplayName(n.seller?.name) || '—',
+    buyer: cleanDisplayName(n.buyer?.firmName) || cleanDisplayName(n.buyer?.name) || '—',
+    bags: n.quantityBags ?? n.listing?.quantityBags ?? 0,
+    standing: n.latestOffer?.price ?? n.lastOffer?.price ?? n.currentPrice ?? n.listing?.price ?? 0,
+    state,
+    expiry: validExpiry
+      ? `Expires ${expiry.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' })}`
+      : 'No expiry',
+    urgent: state === 'Near expiry' || (state === 'Active' && hoursLeft >= 0 && hoursLeft < 2),
+    thread,
+  };
+}
+
 function displayPhone(raw: string): string {
   const digits = raw.replace(/\D/g, '').slice(-10);
   if (digits.length !== 10) return raw || '—';
@@ -404,14 +536,15 @@ function cleanDisplayName(value: string | null | undefined): string {
   return trimmed;
 }
 
-function mapDirectoryUser(u: BackendDirectoryUser, index: number): UserRecord {
-  const last = u.lastListingAt ? new Date(u.lastListingAt) : null;
+function mapBackendUser(u: BackendUser, index: number): UserRecord {
+  const last = u.updatedAt ?? u.createdAt ? new Date(u.updatedAt ?? u.createdAt ?? '') : null;
   const validLast = last && !Number.isNaN(last.getTime());
   const modes = [...new Set(
-    u.roles
+    (u.roles ?? [])
       .filter((role): role is string => typeof role === 'string' && role.trim().length > 0)
       .map((role) => role.charAt(0).toUpperCase() + role.slice(1)),
   )];
+  const status = String(u.status ?? '').toLowerCase();
   return {
     id: index + 1,
     backendId: u.id,
@@ -419,12 +552,12 @@ function mapDirectoryUser(u: BackendDirectoryUser, index: number): UserRecord {
     owner: cleanDisplayName(u.name) || '—',
     phone: displayPhone(u.phone),
     modes,
-    status: 'Active',
-    invitedBy: '—',
+    status: status === 'suspended' || status === 'deactivated' ? 'Suspended' : 'Active',
+    invitedBy: cleanDisplayName(u.invitedBy) || '—',
     lastActive: validLast
-      ? `Listed ${last.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}`
+      ? `Updated ${last.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}`
       : '—',
-    paymentTerms: u.paymentTerms != null ? `${u.paymentTerms} days` : '—',
+    paymentTerms: u.defaultPaymentTerms != null ? `${u.defaultPaymentTerms} days` : '—',
   };
 }
 
@@ -456,15 +589,19 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [editError, setEditError] = useState<string | null>(null);
 
   const [negotiations, setNegotiations] = useState<Negotiation[]>([]);
+  const [liveNegotiations, setLiveNegotiations] = useState<BackendNegotiation[]>([]);
+  const [negotiationsLoading, setNegotiationsLoading] = useState(false);
+  const [negotiationsError, setNegotiationsError] = useState<string | null>(null);
   const [negoFilter, setNegoFilter] = useState<'active' | 'done'>('active');
   const [selectedNegoId, setSelectedNegoId] = useState(0);
   const [nudgeMessage, setNudgeMessage] = useState('');
   const [relayPrice, setRelayPrice] = useState('');
   const [relaySide, setRelaySide] = useState<'as Seller' | 'as Buyer'>('as Seller');
 
-  // No admin trade-list endpoint is published yet (only broker's own trades
-  // and PATCH /trades/:id/commission). Starts empty; never seeded.
-  const [trades] = useState<Trade[]>([]);
+  const [trades, setTrades] = useState<Trade[]>([]);
+  const [liveTrades, setLiveTrades] = useState<BackendTrade[]>([]);
+  const [tradesLoading, setTradesLoading] = useState(false);
+  const [tradesError, setTradesError] = useState<string | null>(null);
 
   const [brokers, setBrokers] = useState<Broker[]>([]);
   const [brokersLoading, setBrokersLoading] = useState(false);
@@ -574,14 +711,20 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
      Admin-only enforcement happens server-side (requireRole(['admin']));
      the UI additionally gates on the session's roles (see RequireAdmin)
      and surfaces backend 403s honestly. Endpoints the backend does not
-     expose (dedicated user-directory/suspend, negotiations, trades) intentionally
-     keep local state, starting empty — the
-     console never shows invented rows. The user roster is assembled from
-     real listing owners instead (see refreshUsers below). */
+     expose (suspending or editing another user), so those actions stay
+     local-only and say so. The roster, trades and negotiations now come
+     from live endpoints. */
   const liveCategoriesRef = useRef<BackendCategory[]>([]);
 
-  const liveErr = (e: unknown, fallback: string) =>
-    e instanceof ApiError ? e.message : fallback;
+  const liveErr = (e: unknown, fallback: string): string => {
+    if (!(e instanceof ApiError)) return fallback;
+    if (e.details == null) return e.message;
+    try {
+      return `${e.message} — ${JSON.stringify(e.details)}`;
+    } catch {
+      return e.message;
+    }
+  };
 
   const ensureCategories = useCallback(async (): Promise<BackendCategory[]> => {
     if (liveCategoriesRef.current.length) return liveCategoriesRef.current;
@@ -640,10 +783,16 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     setUsersLoading(true);
     setUsersError(null);
     try {
-      // No admin user-directory route exists, so the roster is the
-      // de-duplicated set of listing owners the admin listing feed returns.
-      const directory = await userDirectoryApi.list();
-      setUsers(directory.map(mapDirectoryUser));
+      const all: BackendUser[] = [];
+      let page = 1;
+      let totalPages = 1;
+      do {
+        const { data, meta } = await usersApi.list({ page, limit: 100 });
+        all.push(...data);
+        totalPages = meta?.totalPages ?? 1;
+        page += 1;
+      } while (page <= totalPages);
+      setUsers(all.map(mapBackendUser));
     } catch (e) {
       setUsers([]);
       setUsersError(liveErr(e, 'Could not load users.'));
@@ -651,6 +800,73 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       setUsersLoading(false);
     }
   }, [liveMode]);
+
+  const refreshTrades = useCallback(async () => {
+    if (!liveMode) return;
+    setTradesLoading(true);
+    setTradesError(null);
+    try {
+      const all: BackendTrade[] = [];
+      let page = 1;
+      let totalPages = 1;
+      do {
+        const { data, meta } = await tradesApi.list({ page, limit: 100 });
+        all.push(...data);
+        totalPages = meta?.totalPages ?? 1;
+        page += 1;
+      } while (page <= totalPages);
+      setLiveTrades(all);
+      setTrades(all.map(mapBackendTrade));
+    } catch (e) {
+      setLiveTrades([]);
+      setTrades([]);
+      setTradesError(liveErr(e, 'Could not load trades.'));
+    } finally {
+      setTradesLoading(false);
+    }
+  }, [liveMode]);
+
+  const refreshNegotiations = useCallback(async () => {
+    if (!liveMode) return;
+    setNegotiationsLoading(true);
+    setNegotiationsError(null);
+    try {
+      const all: BackendNegotiation[] = [];
+      let page = 1;
+      let totalPages = 1;
+      do {
+        // Without scope=all the API only returns threads involving the caller.
+        const { data, meta } = await negotiationsApi.list({ scope: 'all', page, limit: 100 });
+        all.push(...data);
+        totalPages = meta?.totalPages ?? 1;
+        page += 1;
+      } while (page <= totalPages);
+
+      // The list omits messages/offers; the detail endpoint has the full thread.
+      const detailed = await Promise.all(all.map((row) =>
+        negotiationsApi.getById(row.id).catch(() => row)));
+      setLiveNegotiations(detailed);
+      setNegotiations(detailed.map((n, i) => mapBackendNegotiation(n, i)));
+    } catch (e) {
+      setLiveNegotiations([]);
+      setNegotiations([]);
+      setNegotiationsError(liveErr(e, 'Could not load negotiations.'));
+    } finally {
+      setNegotiationsLoading(false);
+    }
+  }, [liveMode]);
+
+  const cancelTrade = useCallback(async (id: string) => {
+    await tradesApi.cancel(id);
+    flash('Trade cancelled');
+    await refreshTrades();
+  }, [flash, refreshTrades]);
+
+  const setTradeBroker = useCallback(async (id: string, body: { brokerId?: string | null; isSelf?: boolean }) => {
+    await tradesApi.setBroker(id, body);
+    flash('Broker selection saved');
+    await refreshTrades();
+  }, [flash, refreshTrades]);
 
   const refreshListings = useCallback(async (commodityId?: string) => {
     if (!liveMode) return;
@@ -810,6 +1026,13 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (liveMode) void refreshLiveSettings();
   }, [liveMode, refreshLiveSettings]);
+
+  useEffect(() => {
+    if (liveMode) {
+      void refreshTrades();
+      void refreshNegotiations();
+    }
+  }, [liveMode, refreshTrades, refreshNegotiations]);
 
   const refreshCommodities = useCallback(async (categoryId?: string) => {
     if (!liveMode) return;
@@ -1268,49 +1491,63 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
 
   const selectNego = useCallback((id: number) => setSelectedNegoId(id), []);
 
-  const nudge = useCallback(() => {
-    if (!nudgeMessage.trim()) {
-      flash('Type a message first — it is attributed to Kunj Bihari (admin)');
+  const nudge = useCallback(async () => {
+    if (!liveMode) {
+      flash('Negotiation messaging requires a live backend.');
       return;
     }
-    const active = negotiations.find((n) => n.id === selectedNegoId);
-    setNegotiations((prev) => prev.map((n) => (n.id === selectedNegoId
-      ? { ...n, thread: [...n.thread, { who: 'Kunj Bihari (admin)', side: 'admin' as const, price: nudgeMessage.trim(), time: 'just now · admin nudge' }] }
-      : n)));
-    if (active) {
-      logAudit({
-        admin: 'Kunj Bihari', action: 'Negotiation nudge',
-        entity: `NEG-${active.id} · ${active.seller}`, before: 'no message', after: 'messaged party',
-      });
+    const negotiation = liveNegotiations[selectedNegoId - 1];
+    if (!negotiation) {
+      flash('Select a negotiation first.');
+      return;
     }
-    setNudgeMessage('');
-    flash('Message sent, attributed to Kunj Bihari (admin)');
-  }, [nudgeMessage, negotiations, selectedNegoId, flash, logAudit]);
+    const message = nudgeMessage.trim();
+    if (!message) {
+      flash('Type a message first — it is attributed to the admin account.');
+      return;
+    }
+    try {
+      await negotiationsApi.sendMessage(negotiation.id, { message });
+      setNudgeMessage('');
+      flash('Message sent, attributed to the admin account');
+      await refreshNegotiations();
+    } catch (e) {
+      flash(liveErr(e, 'Could not send the message.'));
+    }
+  }, [liveMode, liveNegotiations, selectedNegoId, nudgeMessage, flash, refreshNegotiations]);
 
-  const relay = useCallback(() => {
-    if (!relayPrice.trim() || Number.isNaN(Number(relayPrice.replace(/[,₹\s]/g, '')))) {
-      flash('Enter a numeric ₹ price to relay');
+  const relay = useCallback(async () => {
+    if (!liveMode) {
+      flash('On-behalf offers require a live backend.');
+      return;
+    }
+    const negotiation = liveNegotiations[selectedNegoId - 1];
+    if (!negotiation) {
+      flash('Select a negotiation first.');
       return;
     }
     const amount = Number(relayPrice.replace(/[,₹\s]/g, ''));
-    setNegotiations((prev) => prev.map((n) => {
-      if (n.id !== selectedNegoId) return n;
-      const relayedSide = relaySide === 'as Seller' ? 'seller' : 'buyer';
-      const party = relaySide === 'as Seller' ? n.seller : n.buyer;
-      return {
-        ...n,
-        standing: amount,
-        thread: [...n.thread, {
-          who: `${party} (via Kunj Bihari, admin)`,
-          side: relayedSide as 'seller' | 'buyer',
-          price: `₹${amount.toLocaleString('en-IN')}`,
-          time: 'just now · relayed by admin',
-        }],
-      };
-    }));
-    setRelayPrice('');
-    flash('Offer relayed on their behalf — both parties see the admin tag');
-  }, [relayPrice, relaySide, selectedNegoId, flash]);
+    if (!relayPrice.trim() || !Number.isFinite(amount) || amount <= 0) {
+      flash('Enter a numeric ₹ price to relay');
+      return;
+    }
+    const side = relaySide === 'as Seller' ? 'seller' : 'buyer';
+    const onBehalfOfUserId = side === 'seller'
+      ? negotiation.seller?.id ?? negotiation.sellerId
+      : negotiation.buyer?.id ?? negotiation.buyerId;
+    if (!onBehalfOfUserId) {
+      flash('This negotiation is missing the party id needed for an on-behalf offer.');
+      return;
+    }
+    try {
+      await negotiationsApi.relayOffer(negotiation.id, { price: amount, side, onBehalfOfUserId });
+      setRelayPrice('');
+      flash('Offer relayed on their behalf — both parties see the admin tag');
+      await refreshNegotiations();
+    } catch (e) {
+      flash(liveErr(e, 'Could not relay this offer. The listing may be locked in a negotiation.'));
+    }
+  }, [liveMode, liveNegotiations, selectedNegoId, relayPrice, relaySide, flash, refreshNegotiations]);
 
   const exportCsv = useCallback((kind: 'trades' | 'listings' | 'generic', filename: string, csvRows: string[][]) => {
     downloadCsv(filename, csvRows);
@@ -1831,9 +2068,11 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     editId, openEdit, closeEdit, editPrice, setEditPrice, editQuantity, setEditQuantity, editWeight, setEditWeight,
     editReason, setEditReason, editError, saveEdit, forceExpire, withdrawListing, restoreListing,
     negotiations, negoFilter, setNegoFilter, selectedNegoId, selectNego,
+    negotiationsLoading, negotiationsError, refreshNegotiations,
     nudgeMessage, setNudgeMessage, relayPrice, setRelayPrice, relaySide, setRelaySide,
     nudge, relay,
-    trades, exportCsv, exportListingsWorkbook,
+    trades, liveTrades, tradesLoading, tradesError, refreshTrades, cancelTrade, setTradeBroker,
+    exportCsv, exportListingsWorkbook,
     brokers, brokersLoading, brokersError,
     brokerPage, setBrokerPage, brokerTotalPages, brokerTotal,
     brokerSearch, setBrokerSearch, brokerActiveFilter, setBrokerActiveFilter,
@@ -1880,7 +2119,10 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     rows, sideFilter, catFilter, statusFilter, editId, openEdit, closeEdit,
     editPrice, editQuantity, editWeight, editReason, editError, saveEdit, forceExpire, withdrawListing, restoreListing,
     negotiations, negoFilter, selectedNegoId, selectNego,
-    nudgeMessage, relayPrice, relaySide, nudge, relay, trades, exportCsv, exportListingsWorkbook,
+    negotiationsLoading, negotiationsError, refreshNegotiations,
+    nudgeMessage, relayPrice, relaySide, nudge, relay,
+    trades, liveTrades, tradesLoading, tradesError, refreshTrades, cancelTrade, setTradeBroker,
+    exportCsv, exportListingsWorkbook,
     brokers, brokersLoading, brokersError,
     brokerPage, brokerTotalPages, brokerTotal,
     brokerSearch, brokerActiveFilter, refreshBrokers,

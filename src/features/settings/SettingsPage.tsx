@@ -1,8 +1,50 @@
 import { useEffect, useState } from 'react';
 import { Field, Pagination, usePagination } from '../../components/common/controls';
+import { ApiError } from '../../services/api';
+import { settingsApi } from '../../services/backend';
+import type { BackendSetting } from '../../services/backend';
 import { useAdmin } from '../../store/AdminContext';
 
-function SettingsIcon({ name }: { name: 'clock' | 'truck' | 'card' | 'document' }) {
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+interface NegotiationForm {
+  offerExpiryTime: string;
+  offerCutoffHours: string;
+  marketOpenTime: string;
+  maxCountersPerSide: string;
+  minOfferPct: string;
+  notificationMaxAttempts: string;
+}
+
+const NEGOTIATION_DEFAULTS: NegotiationForm = {
+  offerExpiryTime: '00:00',
+  offerCutoffHours: '2',
+  marketOpenTime: '09:30',
+  maxCountersPerSide: '2',
+  minOfferPct: '90',
+  notificationMaxAttempts: '3',
+};
+
+function readSettingValue(setting: BackendSetting | undefined, prop: string, fallback: string): string {
+  const value = setting?.value;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return fallback;
+  const raw = (value as Record<string, unknown>)[prop];
+  return typeof raw === 'string' || typeof raw === 'number' ? String(raw) : fallback;
+}
+
+function negotiationFormFromSettings(settings: BackendSetting[]): NegotiationForm {
+  const byKey = new Map(settings.map((setting) => [setting.key, setting]));
+  return {
+    offerExpiryTime: readSettingValue(byKey.get('offer_expiry_time'), 'time', NEGOTIATION_DEFAULTS.offerExpiryTime),
+    offerCutoffHours: readSettingValue(byKey.get('offer_cutoff_hours'), 'hours', NEGOTIATION_DEFAULTS.offerCutoffHours),
+    marketOpenTime: readSettingValue(byKey.get('market_open_time'), 'time', NEGOTIATION_DEFAULTS.marketOpenTime),
+    maxCountersPerSide: readSettingValue(byKey.get('max_counters_per_side'), 'value', NEGOTIATION_DEFAULTS.maxCountersPerSide),
+    minOfferPct: readSettingValue(byKey.get('min_offer_pct'), 'value', NEGOTIATION_DEFAULTS.minOfferPct),
+    notificationMaxAttempts: readSettingValue(byKey.get('notification_max_attempts'), 'value', NEGOTIATION_DEFAULTS.notificationMaxAttempts),
+  };
+}
+
+function SettingsIcon({ name }: { name: 'clock' | 'truck' | 'card' | 'document' | 'chat' }) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -32,6 +74,11 @@ function SettingsIcon({ name }: { name: 'clock' | 'truck' | 'card' | 'document' 
           <rect x="2" y="5" width="20" height="14" rx="2" />
           <path d="M2 10h20" />
         </>
+      ) : name === 'chat' ? (
+        <>
+          <path d="M21 11.5a8 8 0 0 1-8 8H8l-5 3 1.5-4.5a8 8 0 1 1 16.5-6.5z" />
+          <path d="M8 11.5h8" />
+        </>
       ) : (
         <>
           <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
@@ -58,6 +105,12 @@ export function SettingsPage() {
   const [tosForm, setTosForm] = useState({ effectiveDate: '', termsUrl: '', privacyUrl: '' });
   const [tosError, setTosError] = useState<string | null>(null);
 
+  const [negotiationForm, setNegotiationForm] = useState<NegotiationForm>(NEGOTIATION_DEFAULTS);
+  const [negotiationLoading, setNegotiationLoading] = useState(liveMode);
+  const [negotiationSaving, setNegotiationSaving] = useState(false);
+  const [negotiationError, setNegotiationError] = useState<string | null>(null);
+  const [negotiationSuccess, setNegotiationSuccess] = useState<string | null>(null);
+
   const {
     page: tosPage, setPage: setTosPage, totalPages: tosTotalPages, pageItems: tosPageItems,
   } = usePagination(tosVersions, 5, 'tos');
@@ -67,6 +120,88 @@ export function SettingsPage() {
     if (!liveMode) return;
     void refreshTosVersions();
   }, [liveMode, refreshTosVersions]);
+
+  // Negotiation settings are local to this page; one list call fills all six fields.
+  useEffect(() => {
+    if (!liveMode) return;
+    let active = true;
+    setNegotiationLoading(true);
+    setNegotiationError(null);
+    void settingsApi.list({ limit: 100 })
+      .then(({ data }) => {
+        if (active) setNegotiationForm(negotiationFormFromSettings(data));
+      })
+      .catch((error: unknown) => {
+        if (active) setNegotiationError(error instanceof ApiError ? error.message : 'Could not load negotiation settings.');
+      })
+      .finally(() => {
+        if (active) setNegotiationLoading(false);
+      });
+    return () => { active = false; };
+  }, [liveMode]);
+
+  const updateNegotiationField = (field: keyof NegotiationForm, value: string) => {
+    setNegotiationForm((previous) => ({ ...previous, [field]: value }));
+    setNegotiationSuccess(null);
+  };
+
+  const saveNegotiationSettings = async () => {
+    const { offerExpiryTime, marketOpenTime } = negotiationForm;
+    if (!TIME_PATTERN.test(offerExpiryTime) || !TIME_PATTERN.test(marketOpenTime)) {
+      setNegotiationError('Offer expiry and market open time must be HH:mm (24-hour).');
+      setNegotiationSuccess(null);
+      return;
+    }
+    const numericFields = [
+      negotiationForm.offerCutoffHours,
+      negotiationForm.maxCountersPerSide,
+      negotiationForm.minOfferPct,
+      negotiationForm.notificationMaxAttempts,
+    ];
+    if (numericFields.some((value) => value.trim() === '')) {
+      setNegotiationError('All numeric negotiation settings are required.');
+      setNegotiationSuccess(null);
+      return;
+    }
+    const hours = Number(negotiationForm.offerCutoffHours);
+    const counters = Number(negotiationForm.maxCountersPerSide);
+    const minPct = Number(negotiationForm.minOfferPct);
+    const attempts = Number(negotiationForm.notificationMaxAttempts);
+    if (![hours, counters, minPct, attempts].every((value) => Number.isFinite(value))) {
+      setNegotiationError('Numeric settings must be valid numbers.');
+      setNegotiationSuccess(null);
+      return;
+    }
+    if (hours < 0 || !Number.isInteger(counters) || counters < 1 || !Number.isInteger(attempts) || attempts < 1) {
+      setNegotiationError('Cutoff hours must be 0 or more; counters and attempts must be whole numbers of at least 1.');
+      setNegotiationSuccess(null);
+      return;
+    }
+    if (minPct < 0 || minPct > 100) {
+      setNegotiationError('Minimum offer percentage must be between 0 and 100.');
+      setNegotiationSuccess(null);
+      return;
+    }
+
+    setNegotiationError(null);
+    setNegotiationSuccess(null);
+    setNegotiationSaving(true);
+    try {
+      await Promise.all([
+        settingsApi.update('offer_expiry_time', { time: offerExpiryTime }),
+        settingsApi.update('offer_cutoff_hours', { hours }),
+        settingsApi.update('market_open_time', { time: marketOpenTime }),
+        settingsApi.update('max_counters_per_side', { value: counters }),
+        settingsApi.update('min_offer_pct', { value: minPct }),
+        settingsApi.update('notification_max_attempts', { value: attempts }),
+      ]);
+      setNegotiationSuccess('Negotiation settings saved.');
+    } catch (error) {
+      setNegotiationError(error instanceof ApiError ? error.message : 'Could not save negotiation settings.');
+    } finally {
+      setNegotiationSaving(false);
+    }
+  };
 
   const submitTos = async () => {
     if (!tosForm.effectiveDate || !tosForm.termsUrl.trim() || !tosForm.privacyUrl.trim()) {
@@ -166,6 +301,99 @@ export function SettingsPage() {
             <span className="settings-foot-note">Freight only</span>
             <button className="btn btn-primary" onClick={saveFreightExpiry} disabled={settingsLoading}>
               Save freight expiry
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {/* — negotiation settings (live only) — */}
+      {liveMode ? (
+        <section className="panel settings-card settings-card-wide" aria-labelledby="settings-negotiation-title">
+          <div className="settings-card-head">
+            <span className="settings-card-icon"><SettingsIcon name="chat" /></span>
+            <div style={{ minWidth: 0 }}>
+              <div className="settings-card-title" id="settings-negotiation-title">
+                Negotiation settings {negotiationLoading ? <span className="settings-loading">Loading…</span> : null}
+              </div>
+              <p className="settings-card-sub">Offer windows, counters, minimum offers and notification retries.</p>
+            </div>
+          </div>
+          <div className="settings-card-body">
+            {negotiationError ? <div className="field-error" role="alert">{negotiationError}</div> : null}
+            {negotiationSuccess ? <div className="callout-info" role="status">{negotiationSuccess}</div> : null}
+            <div className="form-3col">
+              <Field label="Offer expires daily at">
+                <input
+                  className="input"
+                  type="time"
+                  value={negotiationForm.offerExpiryTime}
+                  onChange={(e) => updateNegotiationField('offerExpiryTime', e.target.value)}
+                  disabled={negotiationLoading || negotiationSaving}
+                />
+              </Field>
+              <Field label="Market opens daily at">
+                <input
+                  className="input"
+                  type="time"
+                  value={negotiationForm.marketOpenTime}
+                  onChange={(e) => updateNegotiationField('marketOpenTime', e.target.value)}
+                  disabled={negotiationLoading || negotiationSaving}
+                />
+              </Field>
+              <Field label="Offer cutoff (hours)">
+                <input
+                  className="input"
+                  type="number"
+                  min="0"
+                  value={negotiationForm.offerCutoffHours}
+                  onChange={(e) => updateNegotiationField('offerCutoffHours', e.target.value)}
+                  disabled={negotiationLoading || negotiationSaving}
+                />
+              </Field>
+            </div>
+            <div className="form-3col">
+              <Field label="Max counters per side">
+                <input
+                  className="input"
+                  type="number"
+                  min="1"
+                  value={negotiationForm.maxCountersPerSide}
+                  onChange={(e) => updateNegotiationField('maxCountersPerSide', e.target.value)}
+                  disabled={negotiationLoading || negotiationSaving}
+                />
+              </Field>
+              <Field label="Min offer (% of asking price)">
+                <input
+                  className="input"
+                  type="number"
+                  min="0"
+                  max="100"
+                  value={negotiationForm.minOfferPct}
+                  onChange={(e) => updateNegotiationField('minOfferPct', e.target.value)}
+                  disabled={negotiationLoading || negotiationSaving}
+                />
+              </Field>
+              <Field label="Notification max attempts">
+                <input
+                  className="input"
+                  type="number"
+                  min="1"
+                  value={negotiationForm.notificationMaxAttempts}
+                  onChange={(e) => updateNegotiationField('notificationMaxAttempts', e.target.value)}
+                  disabled={negotiationLoading || negotiationSaving}
+                />
+              </Field>
+            </div>
+            <p className="settings-hint">These values apply to every negotiation. Missing settings fall back to the defaults above.</p>
+          </div>
+          <div className="settings-card-foot">
+            <span className="settings-foot-note">Applies platform-wide</span>
+            <button
+              className="btn btn-primary"
+              onClick={() => { void saveNegotiationSettings(); }}
+              disabled={negotiationLoading || negotiationSaving}
+            >
+              {negotiationSaving ? 'Saving…' : 'Save negotiation settings'}
             </button>
           </div>
         </section>

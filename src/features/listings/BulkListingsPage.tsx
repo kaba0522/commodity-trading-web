@@ -81,12 +81,13 @@ function effectiveTaxonomy(row: BulkUploadRow, overrides: Record<number, RowTaxo
 }
 
 /**
- * A row can be confirmed once all three taxonomy ids are present and the only
- * remaining preview errors are the taxonomy ones the user just resolved.
+ * A row can be confirmed once category and commodity are selected and the only
+ * remaining preview errors are taxonomy ones the user just resolved. Quality is
+ * optional on the backend; leave it blank for stock without an admin-defined quality.
  */
 function isConfirmable(row: BulkUploadRow, overrides: Record<number, RowTaxonomy>) {
   const ids = effectiveTaxonomy(row, overrides);
-  if (!ids.categoryId || !ids.commodityId || !ids.qualityId) return false;
+  if (!ids.categoryId || !ids.commodityId) return false;
   return row.errors.every(isTaxonomyError);
 }
 
@@ -342,7 +343,7 @@ export function BulkListingsPage() {
   const [addCategoryId, setAddCategoryId] = useState('');
   const [addCommodityId, setAddCommodityId] = useState('');
   const [addQualityId, setAddQualityId] = useState('');
-  const [addItemName, setAddItemName] = useState('');
+  const [addSellerQuality, setAddSellerQuality] = useState('');
   const [addQuantity, setAddQuantity] = useState('');
   const [addWeight, setAddWeight] = useState('');
   const [addPrice, setAddPrice] = useState('');
@@ -367,7 +368,7 @@ export function BulkListingsPage() {
     setAddCategoryId('');
     setAddCommodityId('');
     setAddQualityId('');
-    setAddItemName('');
+    setAddSellerQuality('');
     setAddQuantity('');
     setAddWeight('');
     setAddPrice('');
@@ -383,7 +384,7 @@ export function BulkListingsPage() {
     setAddOwner(null);
     setAddCommodityId('');
     setAddQualityId('');
-    setAddItemName('');
+    setAddSellerQuality('');
     setAddError(null);
     setAddSuccess(null);
   };
@@ -441,7 +442,7 @@ export function BulkListingsPage() {
         }
         sellBody.paymentTerms = terms;
       }
-      if (addItemName.trim()) sellBody.itemName = addItemName.trim();
+      if (addSellerQuality.trim()) sellBody.sellerQuality = addSellerQuality.trim();
       if (addNotes.trim()) sellBody.notes = addNotes.trim();
       body = sellBody;
     }
@@ -455,7 +456,7 @@ export function BulkListingsPage() {
         `Created a ${addSide === 'SELL' ? 'sell listing' : 'buy requirement'} for ${createdFor}.`,
       );
       setAddQuantity('');
-      setAddItemName('');
+      setAddSellerQuality('');
       setAddWeight('');
       setAddPrice('');
       setAddPaymentTerms('');
@@ -654,12 +655,12 @@ export function BulkListingsPage() {
       if (!selected.has(row.rowIndex) || !isConfirmable(row, overrides)) continue;
       const ids = effectiveTaxonomy(row, overrides);
       const quantityBags = row.resolved.quantityBags;
-      if (!ids.categoryId || !ids.commodityId || !ids.qualityId || quantityBags == null) continue;
+      if (!ids.categoryId || !ids.commodityId || quantityBags == null) continue;
       const body: BulkConfirmListingRow = {
         rowIndex: row.rowIndex,
         categoryId: ids.categoryId,
         commodityId: ids.commodityId,
-        qualityId: ids.qualityId,
+        ...(ids.qualityId ? { qualityId: ids.qualityId } : {}),
         quantityBags,
       };
       if (preview.side === 'SELL') {
@@ -670,12 +671,13 @@ export function BulkListingsPage() {
         body.moisture = row.resolved.moisture ?? null;
         body.color = row.resolved.color ?? null;
         body.size = row.resolved.size ?? null;
+        body.sellerQuality = row.resolved.sellerQuality ?? null;
       }
       rows.push(body);
     }
 
     if (rows.length === 0) {
-      setConfirmError('None of the selected rows has a complete category, commodity, quality, and quantity.');
+      setConfirmError('None of the selected rows has a complete category, commodity, and quantity.');
       return;
     }
 
@@ -878,7 +880,7 @@ export function BulkListingsPage() {
                       setAddCategoryId(event.target.value);
                       setAddCommodityId('');
                       setAddQualityId('');
-                      setAddItemName('');
+                      setAddSellerQuality('');
                     }}
                   >
                     <option value="">{taxonomyLoading ? 'Loading categories…' : 'Choose a category'}</option>
@@ -895,7 +897,7 @@ export function BulkListingsPage() {
                     onChange={(event) => {
                       setAddCommodityId(event.target.value);
                       setAddQualityId('');
-                      setAddItemName('');
+                      setAddSellerQuality('');
                     }}
                   >
                     <option value="">Choose a commodity</option>
@@ -928,15 +930,16 @@ export function BulkListingsPage() {
                 </Field>
               </div>
               {addSide === 'SELL' ? (
-                <Field label="Brand / quality name">
+                <Field label="Seller quality / brand">
                   <input
                     className="input"
                     placeholder="Your own Brand / Quality Name"
-                    value={addItemName}
-                    onChange={(event) => setAddItemName(event.target.value)}
+                    maxLength={100}
+                    value={addSellerQuality}
+                    onChange={(event) => setAddSellerQuality(event.target.value)}
                   />
                   <div className="listing-field-note">
-                    Optional free-text name for your stock. Use it when the quality list doesn’t match your brand.
+                    Optional free-text name for your stock (max 100 characters). Use it when the quality list doesn’t match your brand.
                   </div>
                 </Field>
               ) : null}

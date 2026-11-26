@@ -53,3 +53,43 @@ export function commissionAmount(
   const amount = type === 'percent' ? finalPrice * bags * rate / 100 : rate * bags;
   return Math.round(amount * 100) / 100;
 }
+
+/**
+ * Notification delivery rows use template codes (NEW_MESSAGE, TRADE_CONFIRMED,
+ * ...) instead of a title, so the same labels are shared by the bell and admin
+ * table. Unknown codes are humanised rather than shown raw.
+ */
+export const NOTIFICATION_TEMPLATE_LABELS: Record<string, string> = {
+  ACTED_ON_YOUR_BEHALF: 'Acted on your behalf',
+  COUNTER_RECEIVED: 'Counter offer received',
+  NEW_MESSAGE: 'New message',
+  NEGOTIATION_WITHDRAWN: 'Negotiation withdrawn',
+  OFFER_DECLINED: 'Offer declined',
+  OFFER_PRICE_LOWERED: 'Offer price lowered',
+  OFFER_RECEIVED: 'Offer received',
+  OFFER_RETRACTED: 'Offer retracted',
+  PARTIAL_FILL_PROPOSED: 'Partial fill proposed',
+  QUANTITY_MISMATCH: 'Quantity mismatch',
+  TRADE_CONFIRMED: 'Trade confirmed',
+};
+
+export function notificationTemplateLabel(template: string): string {
+  const known = NOTIFICATION_TEMPLATE_LABELS[template];
+  if (known) return known;
+  return template
+    .toLowerCase()
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
+export const NOTIFICATION_STATUS_LABELS: Record<string, string> = {
+  queued: 'Queued',
+  pending: 'Queued',
+  sent: 'Sent',
+  failed: 'Failed',
+};
+
+export function notificationStatusLabel(status: string): string {
+  return NOTIFICATION_STATUS_LABELS[status] ?? (status || '—');
+}
+

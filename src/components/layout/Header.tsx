@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAdmin } from '../../store/AdminContext';
 import { useAuth } from '../../store/AuthContext';
+import { NotificationBell } from './NotificationBell';
 import { Sidebar } from './Sidebar';
 
 function initialsOf(name: string): string {
@@ -99,6 +100,7 @@ export function Header({
           aria-label="Search"
         />
         <div className="header-right">
+          <NotificationBell />
           <div className="header-meta" style={{ textAlign: 'right', lineHeight: 1.3 }}>
             <div style={{ fontSize: 13, fontWeight: 600 }}>
               {indiaDate}

@@ -8,7 +8,7 @@ import { Sidebar } from './Sidebar';
 const PATH_TO_SCREEN: Record<string, string> = {
   dash: 'dash', users: 'users', listings: 'listings', 'bulk-listings': 'bulk-listings', negotiations: 'negotiations',
   trades: 'trades', settings: 'settings', commodities: 'commodities', audit: 'audit', freight: 'freight',
-  brokers: 'brokers', commissions: 'commissions',
+  brokers: 'brokers', commissions: 'commissions', notifications: 'notifications',
 };
 
 const SIDEBAR_KEY = 'kkpk-sidebar-collapsed';
@@ -32,16 +32,20 @@ function initialCollapsed(): boolean {
  */
 export function AdminLayout() {
   const {
-    toast, flash, previewFreightUpload, exportCsv, exportListingsWorkbook, trades, liveMode, openBrokerAdd,
+    toast, flash, previewFreightUpload, exportListingsWorkbook, liveMode, openBrokerAdd,
   } = useAdmin();
   const location = useLocation();
   const freightFileInput = useRef<HTMLInputElement>(null);
   const primaryActionRef = useRef<(() => void) | null>(null);
+  const secondaryActionRef = useRef<(() => void) | null>(null);
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
   const seg = location.pathname.split('/')[1] || 'dash';
   const page = PAGES[PATH_TO_SCREEN[seg] ?? 'dash'] ?? PAGES.dash;
   const registerPrimaryAction = useCallback((action: (() => void) | null) => {
     primaryActionRef.current = action;
+  }, []);
+  const registerSecondaryAction = useCallback((action: (() => void) | null) => {
+    secondaryActionRef.current = action;
   }, []);
 
   useEffect(() => {
@@ -106,10 +110,9 @@ export function AdminLayout() {
       return;
     }
     if (seg === 'trades') {
-      exportCsv('trades', 'trades.csv', [
-        ['Trade', 'Item', 'Seller', 'Buyer', 'Bags', 'Price', 'Broker'],
-        ...trades.map((t) => [t.code, t.item, t.seller, t.buyer, String(t.bags), String(t.price), t.broker]),
-      ]);
+      // TradesPage registers the commission modal as its header action.
+      if (primaryActionRef.current) primaryActionRef.current();
+      else flash('Trades are still loading.');
       return;
     }
     if (seg === 'listings') {
@@ -139,14 +142,30 @@ export function AdminLayout() {
               <h1 style={{ fontSize: 23, marginBottom: 3 }}>{page[0]}</h1>
               <p className="text-muted" style={{ fontSize: 13, margin: 0 }}>{page[1]}</p>
             </div>
-            {page[2] ? (
-              <button
-                className="btn btn-primary"
-                onClick={handlePrimary}
-                style={{ height: 38, padding: '0 18px', fontSize: 13 }}
-              >
-                {page[2]}
-              </button>
+            {(page[2] || seg === 'trades') ? (
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                {seg === 'trades' ? (
+                  <button
+                    className="btn btn-secondary"
+                    onClick={() => {
+                      if (secondaryActionRef.current) secondaryActionRef.current();
+                      else flash('Trades are still loading.');
+                    }}
+                    style={{ height: 38, padding: '0 18px', fontSize: 13 }}
+                  >
+                    Export CSV
+                  </button>
+                ) : null}
+                {page[2] ? (
+                  <button
+                    className="btn btn-primary"
+                    onClick={handlePrimary}
+                    style={{ height: 38, padding: '0 18px', fontSize: 13 }}
+                  >
+                    {page[2]}
+                  </button>
+                ) : null}
+              </div>
             ) : null}
             {seg === 'freight' ? (
               <input
@@ -167,6 +186,7 @@ export function AdminLayout() {
             inviteModalOpen,
             closeInviteModal: () => setInviteModalOpen(false),
             registerPrimaryAction,
+            registerSecondaryAction,
           }} />
         </div>
       </div>
