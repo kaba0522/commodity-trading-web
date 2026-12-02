@@ -90,8 +90,7 @@ export function BrokersPage() {
   const [rateSaving, setRateSaving] = useState(false);
   const [busyRateId, setBusyRateId] = useState<string | null>(null);
   const [clearingLevel, setClearingLevel] = useState<BackendCommissionLevel | null>(null);
-  const addBrokerPanel = useRef<HTMLDivElement>(null);
-  const addBrokerPhone = useRef<HTMLInputElement>(null);
+  const addBrokerForm = useRef<HTMLFormElement>(null);
 
   // Debounce the top-level searchQuery into brokerSearch so users can type
   // without hammering the API on every keystroke.
@@ -125,13 +124,6 @@ export function BrokersPage() {
   useEffect(() => {
     if (liveMode) void refreshBrokers();
   }, [liveMode, brokerPage, brokerSearch, brokerActiveFilter, refreshBrokers]);
-
-  useEffect(() => {
-    if (!brokerAddOpen) return;
-    addBrokerPanel.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    addBrokerPhone.current?.focus({ preventScroll: true });
-    closeBrokerAdd();
-  }, [brokerAddOpen, closeBrokerAdd]);
 
   useEffect(() => {
     if (!liveMode) return;
@@ -369,7 +361,7 @@ export function BrokersPage() {
               <EmptyState
                 message={
                   liveMode
-                    ? 'No brokers found. Add your first broker below.'
+                    ? 'No brokers found. Use Add broker to create the first broker.'
                     : 'No brokers yet — connect a live backend to load the broker directory.'
                 }
               />
@@ -388,56 +380,6 @@ export function BrokersPage() {
             ) : null}
           </div>
 
-          <div className="panel" ref={addBrokerPanel} style={{ padding: 16 }}>
-            <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>Add a broker</div>
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                void submitBrokerAdd();
-              }}
-              style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
-            >
-              <Field label="Phone number" required>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <span className="input" aria-hidden="true" style={{ width: 44, flex: 'none', display: 'grid', placeItems: 'center', padding: 0 }}>+91</span>
-                  <input
-                    ref={addBrokerPhone}
-                    className="input"
-                    placeholder="98xxx xxxxx"
-                    value={brokerAddPhone}
-                    onChange={(event) => {
-                      const digits = event.target.value.replace(/\D/g, '');
-                      setBrokerAddPhone(digits.replace(/^91(?=\d{10}$)/, '').slice(0, 10));
-                    }}
-                    inputMode="tel"
-                    autoComplete="tel-national"
-                    aria-label="Broker phone number"
-                    minLength={10}
-                    maxLength={10}
-                    pattern="[6-9][0-9]{9}"
-                    title="Enter a valid 10-digit mobile number."
-                    required
-                    disabled={!liveMode || brokerAddSaving}
-                  />
-                </div>
-              </Field>
-              <Field label="Name" required>
-                <input
-                  className="input"
-                  placeholder="e.g. Ratan"
-                  value={brokerAddName}
-                  onChange={(event) => setBrokerAddName(event.target.value)}
-                  maxLength={100}
-                  required
-                  disabled={!liveMode || brokerAddSaving}
-                />
-              </Field>
-              {brokerAddError ? <div className="field-error" role="alert">{brokerAddError}</div> : null}
-              <button className="btn btn-primary btn-block" type="submit" disabled={!liveMode || brokerAddSaving}>
-                {brokerAddSaving ? 'Adding…' : 'Add broker'}
-              </button>
-            </form>
-          </div>
         </div>
 
         {selectedBroker ? (
@@ -633,6 +575,63 @@ export function BrokersPage() {
           </div>
         )}
       </div>
+
+      {brokerAddOpen ? (
+        <Modal
+          title="Add a broker"
+          subtitle="Enter the broker’s name and mobile number."
+          onClose={closeBrokerAdd}
+          onSave={() => addBrokerForm.current?.requestSubmit()}
+          saveLabel={brokerAddSaving ? 'Adding…' : 'Add broker'}
+          saveDisabled={!liveMode || brokerAddSaving}
+        >
+          <form
+            ref={addBrokerForm}
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submitBrokerAdd();
+            }}
+            style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+          >
+            <Field label="Phone number" required>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <span className="input" aria-hidden="true" style={{ width: 44, flex: 'none', display: 'grid', placeItems: 'center', padding: 0 }}>+91</span>
+                <input
+                  className="input"
+                  placeholder="98xxx xxxxx"
+                  value={brokerAddPhone}
+                  onChange={(event) => {
+                    const digits = event.target.value.replace(/\D/g, '');
+                    setBrokerAddPhone(digits.replace(/^91(?=\d{10}$)/, '').slice(0, 10));
+                  }}
+                  inputMode="tel"
+                  autoComplete="tel-national"
+                  aria-label="Broker phone number"
+                  minLength={10}
+                  maxLength={10}
+                  pattern="[6-9][0-9]{9}"
+                  title="Enter a valid 10-digit mobile number."
+                  required
+                  disabled={!liveMode || brokerAddSaving}
+                  autoFocus
+                />
+              </div>
+            </Field>
+            <Field label="Name" required>
+              <input
+                className="input"
+                placeholder="e.g. Ratan"
+                value={brokerAddName}
+                onChange={(event) => setBrokerAddName(event.target.value)}
+                maxLength={100}
+                required
+                disabled={!liveMode || brokerAddSaving}
+              />
+            </Field>
+            {brokerAddError ? <div className="field-error" role="alert">{brokerAddError}</div> : null}
+          </form>
+        </Modal>
+      ) : null}
 
       {editRow ? (
         <Modal
