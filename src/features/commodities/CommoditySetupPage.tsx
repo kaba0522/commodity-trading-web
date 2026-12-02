@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Pagination, usePagination } from '../../components/common/controls';
+import { Field, Modal, Pagination, usePagination } from '../../components/common/controls';
 import { useAdmin } from '../../store/AdminContext';
+
+type RenameTarget =
+  | { kind: 'category'; name: string }
+  | { kind: 'commodity'; id: string; name: string; categoryId: string }
+  | { kind: 'quality'; id: string; name: string; commodityId: string; categoryId: string };
 
 function CardIcon({ name }: { name: 'categories' | 'commodities' | 'qualities' }) {
   return (
@@ -55,6 +60,10 @@ export function CommoditySetupPage() {
   const [commodityFormError, setCommodityFormError] = useState<string | null>(null);
   const [newQuality, setNewQuality] = useState('');
   const [qualityFormError, setQualityFormError] = useState<string | null>(null);
+  const [renameTarget, setRenameTarget] = useState<RenameTarget | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [renameSaving, setRenameSaving] = useState(false);
 
   const {
     page: categoryPage, setPage: setCategoryPage,
@@ -134,6 +143,51 @@ export function CommoditySetupPage() {
     }
   };
 
+  const openRename = (target: RenameTarget) => {
+    setRenameTarget(target);
+    setRenameValue(target.name);
+    setRenameError(null);
+  };
+
+  const closeRename = () => {
+    if (renameSaving) return;
+    setRenameTarget(null);
+    setRenameValue('');
+    setRenameError(null);
+  };
+
+  const submitRename = async () => {
+    if (!renameTarget) return;
+    const name = renameValue.trim();
+    if (!name) {
+      setRenameError('Enter a name.');
+      return;
+    }
+    if (name === renameTarget.name) {
+      closeRename();
+      return;
+    }
+
+    setRenameSaving(true);
+    setRenameError(null);
+    try {
+      if (renameTarget.kind === 'category') {
+        await renameCategory(renameTarget.name, name);
+      } else if (renameTarget.kind === 'commodity') {
+        await renameCommodity(renameTarget.id, name, renameTarget.categoryId);
+      } else {
+        await renameQuality(renameTarget.id, name, renameTarget.commodityId);
+        await refreshCommodities(renameTarget.categoryId);
+      }
+      setRenameTarget(null);
+      setRenameValue('');
+    } catch (error: unknown) {
+      setRenameError(error instanceof Error ? error.message : 'Rename failed.');
+    } finally {
+      setRenameSaving(false);
+    }
+  };
+
   return (
     <div className={`commodity-board${liveMode ? '' : ' commodity-board-solo'}`}>
       {/* — categories — */}
@@ -186,7 +240,7 @@ export function CommoditySetupPage() {
                     <div className="commodity-row-actions">
                       <button
                         className="btn btn-secondary btn-sm"
-                        onClick={(event) => { event.stopPropagation(); renameCategory(category); }}
+                        onClick={(event) => { event.stopPropagation(); openRename({ kind: 'category', name: category }); }}
                       >
                         Rename
                       </button>
@@ -287,12 +341,12 @@ export function CommoditySetupPage() {
                           className="btn btn-secondary btn-sm"
                           onClick={(event) => {
                             event.stopPropagation();
-                            const next = window.prompt('Rename commodity:', commodity.name);
-                            if (next?.trim() && next.trim() !== commodity.name) {
-                              void renameCommodity(commodity.id, next, categoryId).catch((error: unknown) => {
-                                flash(error instanceof Error ? error.message : 'Rename failed.');
-                              });
-                            }
+                            openRename({
+                              kind: 'commodity',
+                              id: commodity.id,
+                              name: commodity.name,
+                              categoryId,
+                            });
                           }}
                         >
                           Rename
@@ -368,14 +422,13 @@ export function CommoditySetupPage() {
                       <button
                         className="btn btn-secondary btn-sm"
                         onClick={() => {
-                          const next = window.prompt('Rename quality:', quality.name);
-                          if (next?.trim() && next.trim() !== quality.name) {
-                            void renameQuality(quality.id, next, commodityId)
-                              .then(() => refreshCommodities(categoryId))
-                              .catch((error: unknown) => {
-                                setQualityFormError(error instanceof Error ? error.message : 'Rename failed.');
-                              });
-                          }
+                          openRename({
+                            kind: 'quality',
+                            id: quality.id,
+                            name: quality.name,
+                            commodityId,
+                            categoryId,
+                          });
                         }}
                       >
                         Rename
@@ -430,6 +483,32 @@ export function CommoditySetupPage() {
           Connect to the live service to manage commodities and qualities. Category management is available in demo mode.
         </div>
       )}
+      {renameTarget ? (
+        <Modal
+          title={`Rename ${renameTarget.kind}`}
+          subtitle={`Update the name “${renameTarget.name}”.`}
+          onClose={closeRename}
+          onSave={() => { void submitRename(); }}
+          saveLabel={renameSaving ? 'Saving…' : 'Save name'}
+          saveDisabled={renameSaving}
+        >
+          <Field label={`${renameTarget.kind[0].toUpperCase()}${renameTarget.kind.slice(1)} name`} error={renameError} required>
+            <input
+              className="input"
+              value={renameValue}
+              onChange={(event) => {
+                setRenameValue(event.target.value);
+                setRenameError(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !renameSaving) void submitRename();
+              }}
+              maxLength={100}
+              autoFocus
+            />
+          </Field>
+        </Modal>
+      ) : null}
     </div>
   );
 }

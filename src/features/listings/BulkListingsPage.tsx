@@ -180,11 +180,13 @@ function OwnerPicker({
   value,
   onChange,
   onSelect,
+  invalid = false,
 }: {
   side: BackendListingSide;
   value: string;
   onChange: (ownerUserId: string, owner: BackendListingOwner | null) => void;
   onSelect?: (owner: BackendListingOwner | null) => void;
+  invalid?: boolean;
 }) {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -234,9 +236,10 @@ function OwnerPicker({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <input
-        className="input"
+        className={`input${invalid ? ' input-error' : ''}`}
         value={search}
         placeholder={`Search active ${side === 'SELL' ? 'sellers' : 'buyers'} by name, firm, or phone`}
+        aria-invalid={invalid ? true : undefined}
         onChange={(event) => {
           setSearch(event.target.value);
           setPage(1);
@@ -244,8 +247,9 @@ function OwnerPicker({
         }}
       />
       <select
-        className="input"
+        className={`input${invalid ? ' input-error' : ''}`}
         value={value}
+        aria-invalid={invalid ? true : undefined}
         onChange={(event) => {
           const id = event.target.value;
           const owner = options.find((candidate) => candidate.id === id) ?? null;
@@ -348,6 +352,8 @@ export function BulkListingsPage() {
   const [addNotes, setAddNotes] = useState('');
   const [addError, setAddError] = useState<string | null>(null);
   const [addQualityMissing, setAddQualityMissing] = useState(false);
+  const [addOwnerMissing, setAddOwnerMissing] = useState(false);
+  const [addValidationAttempted, setAddValidationAttempted] = useState(false);
   const [addSuccess, setAddSuccess] = useState<string | null>(null);
   const [addSaving, setAddSaving] = useState(false);
 
@@ -359,6 +365,11 @@ export function BulkListingsPage() {
     () => qualities.filter((quality) => quality.commodityId === addCommodityId),
     [qualities, addCommodityId],
   );
+  const addRequiredMissing = !addOwnerId
+    || !addCategoryId
+    || !addCommodityId
+    || !addQuantity.trim()
+    || (addSide === 'SELL' && !addQualityId && !addSellerQuality.trim());
 
   const resetAddForm = () => {
     setAddOwnerId('');
@@ -374,6 +385,8 @@ export function BulkListingsPage() {
     setAddNotes('');
     setAddError(null);
     setAddQualityMissing(false);
+    setAddOwnerMissing(false);
+    setAddValidationAttempted(false);
     setAddSuccess(null);
   };
 
@@ -386,14 +399,19 @@ export function BulkListingsPage() {
     setAddSellerQuality('');
     setAddError(null);
     setAddQualityMissing(false);
+    setAddOwnerMissing(false);
+    setAddValidationAttempted(false);
     setAddSuccess(null);
   };
 
   const submitAdd = async () => {
+    setAddValidationAttempted(true);
     setAddError(null);
     setAddQualityMissing(false);
+    setAddOwnerMissing(false);
     setAddSuccess(null);
     if (!addOwnerId) {
+      setAddOwnerMissing(true);
       setAddError('Choose an active seller or buyer to own this listing.');
       return;
     }
@@ -461,6 +479,7 @@ export function BulkListingsPage() {
       setAddSuccess(
         `Created a ${addSide === 'SELL' ? 'sell listing' : 'buy requirement'} for ${createdFor}.`,
       );
+      setAddValidationAttempted(false);
       setAddQuantity('');
       setAddSellerQuality('');
       setAddWeight('');
@@ -851,8 +870,11 @@ export function BulkListingsPage() {
                     key={addSide}
                     side={addSide}
                     value={addOwnerId}
+                    invalid={addOwnerMissing || (addValidationAttempted && !addOwnerId)}
                     onChange={(id) => {
                       setAddOwnerId(id);
+                      if (id) setAddOwnerMissing(false);
+                      setAddError(null);
                       setAddSuccess(null);
                     }}
                     onSelect={setAddOwner}
@@ -875,14 +897,16 @@ export function BulkListingsPage() {
               <div className="form-3col">
                 <Field label="Category" required>
                   <select
-                    className="input"
+                    className={`input${addValidationAttempted && !addCategoryId ? ' input-error' : ''}`}
                     value={addCategoryId}
+                    aria-invalid={addValidationAttempted && !addCategoryId ? true : undefined}
                     disabled={taxonomyLoading}
                     onChange={(event) => {
                       setAddCategoryId(event.target.value);
                       setAddCommodityId('');
                       setAddQualityId('');
                       setAddSellerQuality('');
+                      setAddError(null);
                     }}
                   >
                     <option value="">{taxonomyLoading ? 'Loading categories…' : 'Choose a category'}</option>
@@ -893,13 +917,15 @@ export function BulkListingsPage() {
                 </Field>
                 <Field label="Commodity" required>
                   <select
-                    className="input"
+                    className={`input${addValidationAttempted && !addCommodityId ? ' input-error' : ''}`}
                     value={addCommodityId}
+                    aria-invalid={addValidationAttempted && !addCommodityId ? true : undefined}
                     disabled={!addCategoryId || addCommodities.length === 0}
                     onChange={(event) => {
                       setAddCommodityId(event.target.value);
                       setAddQualityId('');
                       setAddSellerQuality('');
+                      setAddError(null);
                     }}
                   >
                     <option value="">Choose a commodity</option>
@@ -908,12 +934,12 @@ export function BulkListingsPage() {
                     ))}
                   </select>
                 </Field>
-                <Field label="Quality" required={addSide === 'SELL' && addQualityMissing}>
+                <Field label="Quality">
                   <select
-                    className={`input${addSide === 'SELL' && addQualityMissing ? ' input-error' : ''}`}
+                    className={`input${addSide === 'SELL' && (addQualityMissing || (addValidationAttempted && !addQualityId && !addSellerQuality.trim())) ? ' input-error' : ''}`}
                     value={addQualityId}
                     disabled={!addCommodityId}
-                    aria-invalid={addSide === 'SELL' && addQualityMissing ? true : undefined}
+                    aria-invalid={addSide === 'SELL' && (addQualityMissing || (addValidationAttempted && !addQualityId && !addSellerQuality.trim())) ? true : undefined}
                     onChange={(event) => {
                       setAddQualityId(event.target.value);
                       if (event.target.value) setAddQualityMissing(false);
@@ -937,20 +963,20 @@ export function BulkListingsPage() {
                 </Field>
               </div>
               {addSide === 'SELL' ? (
-                <Field label="Brand name" required={addQualityMissing}>
+                <Field label="Brand name">
                   <input
-                    className={`input${addQualityMissing ? ' input-error' : ''}`}
+                    className={`input${addQualityMissing || (addValidationAttempted && !addQualityId && !addSellerQuality.trim()) ? ' input-error' : ''}`}
                     placeholder="Brand name"
                     maxLength={100}
                     value={addSellerQuality}
-                    aria-invalid={addQualityMissing ? true : undefined}
+                    aria-invalid={addQualityMissing || (addValidationAttempted && !addQualityId && !addSellerQuality.trim()) ? true : undefined}
                     onChange={(event) => {
                       setAddSellerQuality(event.target.value);
                       if (event.target.value.trim()) setAddQualityMissing(false);
                       setAddError(null);
                     }}
                   />
-                  <div className={addQualityMissing ? 'listing-required-note' : 'listing-field-note'}>
+                  <div className={addQualityMissing || (addValidationAttempted && !addQualityId && !addSellerQuality.trim()) ? 'listing-required-note' : 'listing-field-note'}>
                     Select a quality or enter a brand name — one is required.
                   </div>
                 </Field>
@@ -963,9 +989,10 @@ export function BulkListingsPage() {
               <div className="form-2col">
                 <Field label="Quantity (bags)" required>
                   <input
-                    className="input"
+                    className={`input${addValidationAttempted && !addQuantity.trim() ? ' input-error' : ''}`}
                     value={addQuantity}
-                    onChange={(event) => setAddQuantity(event.target.value)}
+                    onChange={(event) => { setAddQuantity(event.target.value); setAddError(null); }}
+                    aria-invalid={addValidationAttempted && !addQuantity.trim() ? true : undefined}
                     inputMode="numeric"
                     placeholder="e.g. 500"
                   />
@@ -1033,7 +1060,11 @@ export function BulkListingsPage() {
                 </Link>
               </div>
             ) : null}
-            {addError ? <div className="field-error" role="alert">{addError}</div> : null}
+            {addError || (addValidationAttempted && addRequiredMissing) ? (
+              <div className="field-error" role="alert">
+                {addError || 'Complete all required fields highlighted above.'}
+              </div>
+            ) : null}
           </div>
 
           <div className="listing-add-footer">

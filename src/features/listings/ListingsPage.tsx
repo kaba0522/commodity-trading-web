@@ -82,6 +82,8 @@ export function ListingsPage() {
   const [ownerError, setOwnerError] = useState<string | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
   const [createQualityMissing, setCreateQualityMissing] = useState(false);
+  const [createOwnerMissing, setCreateOwnerMissing] = useState(false);
+  const [createValidationAttempted, setCreateValidationAttempted] = useState(false);
   const [createSaving, setCreateSaving] = useState(false);
   const [actionTarget, setActionTarget] = useState<{ kind: 'withdraw' | 'expire'; row: ListingRow } | null>(null);
   const [restoreTarget, setRestoreTarget] = useState<ListingRow | null>(null);
@@ -299,18 +301,29 @@ export function ListingsPage() {
 
   const editRow = rows.find((r) => r.id === editId) ?? null;
   const selectedOwner = ownerOptions.find((owner) => owner.id === ownerUserId) ?? null;
+  const createRequiredMissing = !ownerUserId
+    || !createCategoryId
+    || !createCommodityId
+    || !createQuantity.trim()
+    || (createSide === 'SELL' && !createQualityId && !createSellerQuality.trim())
+    || (createSide === 'SELL' && selectedOwner?.defaultPaymentTerms == null && !createPaymentTerms.trim());
 
   const closeCreate = () => {
     setCreateOpen(false);
     setCreateError(null);
     setCreateQualityMissing(false);
+    setCreateOwnerMissing(false);
+    setCreateValidationAttempted(false);
     setCreateSellerQuality('');
   };
 
   const submitCreate = async () => {
+    setCreateValidationAttempted(true);
     setCreateQualityMissing(false);
+    setCreateOwnerMissing(false);
     const quantity = Number(createQuantity.trim());
     if (!ownerUserId) {
+      setCreateOwnerMissing(true);
       setCreateError('Choose an active seller or buyer to own this listing.');
       return;
     }
@@ -627,6 +640,8 @@ export function ListingsPage() {
                 setOwnerPage(1);
                 setOwnerError(null);
                 setCreateQualityMissing(false);
+                setCreateOwnerMissing(false);
+                setCreateValidationAttempted(false);
                 setCreateError(null);
               }}
             >
@@ -636,16 +651,29 @@ export function ListingsPage() {
           </Field>
           <Field label={`Active ${createSide === 'SELL' ? 'seller' : 'buyer'}`} required>
             <input
-              className="input"
+              className={`input${createOwnerMissing || (createValidationAttempted && !ownerUserId) ? ' input-error' : ''}`}
               value={ownerSearch}
               placeholder="Search by name, firm, or phone"
+              aria-invalid={createOwnerMissing || (createValidationAttempted && !ownerUserId) ? true : undefined}
               onChange={(event) => {
                 setOwnerSearch(event.target.value);
                 setOwnerPage(1);
                 setOwnerUserId('');
+                setCreateOwnerMissing(false);
+                setCreateError(null);
               }}
             />
-            <select className="input" value={ownerUserId} onChange={(event) => setOwnerUserId(event.target.value)} disabled={ownersLoading}>
+            <select
+              className={`input${createOwnerMissing || (createValidationAttempted && !ownerUserId) ? ' input-error' : ''}`}
+              value={ownerUserId}
+              aria-invalid={createOwnerMissing || (createValidationAttempted && !ownerUserId) ? true : undefined}
+              onChange={(event) => {
+                setOwnerUserId(event.target.value);
+                if (event.target.value) setCreateOwnerMissing(false);
+                setCreateError(null);
+              }}
+              disabled={ownersLoading}
+            >
               <option value="">{ownersLoading ? 'Loading users…' : 'Choose an owner'}</option>
               {ownerOptions.map((owner) => (
                 <option key={owner.id} value={owner.id}>
@@ -684,14 +712,16 @@ export function ListingsPage() {
           <div className="form-2col">
             <Field label="Category" required>
               <select
-                className="input"
+                className={`input${createValidationAttempted && !createCategoryId ? ' input-error' : ''}`}
                 value={createCategoryId}
+                aria-invalid={createValidationAttempted && !createCategoryId ? true : undefined}
                 disabled={createCategoriesLoading || createCategories.length === 0}
                 onChange={(event) => {
                   setCreateCategoryId(event.target.value);
                   setCreateCommodityId('');
                   setCreateQualityId('');
                   setCreateSellerQuality('');
+                  setCreateError(null);
                 }}
               >
                 <option value="">{createCategoriesLoading ? 'Loading categories…' : 'Choose a category'}</option>
@@ -704,13 +734,15 @@ export function ListingsPage() {
             </Field>
             <Field label="Commodity" required>
               <select
-                className="input"
+                className={`input${createValidationAttempted && !createCommodityId ? ' input-error' : ''}`}
                 value={createCommodityId}
+                aria-invalid={createValidationAttempted && !createCommodityId ? true : undefined}
                 disabled={createCommoditiesLoading || !createCommodities.length}
                 onChange={(event) => {
                   setCreateCommodityId(event.target.value);
                   setCreateQualityId('');
                   setCreateSellerQuality('');
+                  setCreateError(null);
                 }}
               >
                 <option value="">{createCommoditiesLoading ? 'Loading…' : 'Choose a commodity'}</option>
@@ -721,12 +753,12 @@ export function ListingsPage() {
             </Field>
           </div>
           <div className="form-2col">
-            <Field label="Quality" required={createSide === 'SELL' && createQualityMissing}>
+            <Field label="Quality">
               <select
-                className={`input${createSide === 'SELL' && createQualityMissing ? ' input-error' : ''}`}
+                className={`input${createSide === 'SELL' && (createQualityMissing || (createValidationAttempted && !createQualityId && !createSellerQuality.trim())) ? ' input-error' : ''}`}
                 value={createQualityId}
                 disabled={createQualitiesLoading || !createCommodityId}
-                aria-invalid={createSide === 'SELL' && createQualityMissing ? true : undefined}
+                aria-invalid={createSide === 'SELL' && (createQualityMissing || (createValidationAttempted && !createQualityId && !createSellerQuality.trim())) ? true : undefined}
                 onChange={(event) => {
                   setCreateQualityId(event.target.value);
                   if (event.target.value) setCreateQualityMissing(false);
@@ -751,24 +783,30 @@ export function ListingsPage() {
               </div> */}
             </Field>
             <Field label="Quantity (bags)" required>
-              <input className="input" value={createQuantity} onChange={(event) => setCreateQuantity(event.target.value)} inputMode="numeric" />
+              <input
+                className={`input${createValidationAttempted && !createQuantity.trim() ? ' input-error' : ''}`}
+                value={createQuantity}
+                onChange={(event) => { setCreateQuantity(event.target.value); setCreateError(null); }}
+                aria-invalid={createValidationAttempted && !createQuantity.trim() ? true : undefined}
+                inputMode="numeric"
+              />
             </Field>
           </div>
           {createSide === 'SELL' ? (
-            <Field label="Brand name" required={createQualityMissing}>
+            <Field label="Brand name">
               <input
-                className={`input${createQualityMissing ? ' input-error' : ''}`}
+                className={`input${createQualityMissing || (createValidationAttempted && !createQualityId && !createSellerQuality.trim()) ? ' input-error' : ''}`}
                 placeholder="Brand name"
                 maxLength={100}
                 value={createSellerQuality}
-                aria-invalid={createQualityMissing ? true : undefined}
+                aria-invalid={createQualityMissing || (createValidationAttempted && !createQualityId && !createSellerQuality.trim()) ? true : undefined}
                 onChange={(event) => {
                   setCreateSellerQuality(event.target.value);
                   if (event.target.value.trim()) setCreateQualityMissing(false);
                   setCreateError(null);
                 }}
               />
-              <div className={createQualityMissing ? 'listing-required-note' : 'listing-field-note'}>
+              <div className={createQualityMissing || (createValidationAttempted && !createQualityId && !createSellerQuality.trim()) ? 'listing-required-note' : 'listing-field-note'}>
                 Select a quality or enter a brand name — one is required.
               </div>
             </Field>
@@ -785,7 +823,14 @@ export function ListingsPage() {
               </div>
               <div className="form-2col">
                 <Field label="Payment terms (days)" required={selectedOwner?.defaultPaymentTerms == null}>
-                  <input className="input" value={createPaymentTerms} onChange={(event) => setCreatePaymentTerms(event.target.value)} inputMode="numeric" placeholder={selectedOwner?.defaultPaymentTerms == null ? 'Required: seller has no default' : 'Blank = use seller default'} />
+                  <input
+                    className={`input${createValidationAttempted && selectedOwner?.defaultPaymentTerms == null && !createPaymentTerms.trim() ? ' input-error' : ''}`}
+                    value={createPaymentTerms}
+                    onChange={(event) => { setCreatePaymentTerms(event.target.value); setCreateError(null); }}
+                    aria-invalid={createValidationAttempted && selectedOwner?.defaultPaymentTerms == null && !createPaymentTerms.trim() ? true : undefined}
+                    inputMode="numeric"
+                    placeholder={selectedOwner?.defaultPaymentTerms == null ? 'Required: seller has no default' : 'Blank = use seller default'}
+                  />
                 </Field>
                 <Field label="Notes">
                   <input className="input" value={createNotes} onChange={(event) => setCreateNotes(event.target.value)} />
@@ -793,7 +838,11 @@ export function ListingsPage() {
               </div>
             </>
           ) : null}
-          {createError ? <div className="field-error" role="alert">{createError}</div> : null}
+          {createError || (createValidationAttempted && createRequiredMissing) ? (
+            <div className="field-error" role="alert">
+              {createError || 'Complete all required fields highlighted above.'}
+            </div>
+          ) : null}
         </Modal>
       ) : null}
       {restoreTarget ? (

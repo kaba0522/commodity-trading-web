@@ -371,7 +371,7 @@ function LiveAuditPage({ registerPrimaryAction }: AuditOutletContext) {
       <div className="panel">
         <div className="table-scroll">
           <div className="grid-head" style={{ ...LIVE_GRID, minWidth: 1050 }}>
-            {sortableHeader('WHEN', 'createdAt')}
+            {sortableHeader('TIME', 'createdAt')}
             {sortableHeader('ADMIN', 'admin')}
             {sortableHeader('ACTION', 'action')}
             {sortableHeader('ENTITY', 'entity')}
@@ -508,7 +508,7 @@ function DemoAuditPage({ registerPrimaryAction }: AuditOutletContext) {
       <div className="panel">
         <div className="table-scroll">
           <div className="grid-head" style={{ ...DEMO_GRID, minWidth: 860 }}>
-            {sortableHeader('WHEN', 'when')}
+            {sortableHeader('TIME', 'when')}
             {sortableHeader('ADMIN', 'admin')}
             {sortableHeader('ACTION', 'action')}
             {sortableHeader('ENTITY', 'entity')}

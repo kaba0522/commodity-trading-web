@@ -256,7 +256,7 @@ interface AdminState {
   liveCategories: BackendCategory[];
   categoryError: string | null;
   refreshCategories: () => Promise<void>;
-  renameCategory: (name: string) => void;
+  renameCategory: (name: string, nextName: string) => Promise<void>;
   deleteCategory: (name: string) => void;
   liveCommodities: BackendCommodity[];
   commoditiesLoading: boolean;
@@ -1927,25 +1927,16 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     flash(`Category “${v}” added`);
   }, [newCategory, categories, flash, liveMode, refreshCategories]);
 
-  const renameCategory = useCallback((name: string) => {
+  const renameCategory = useCallback(async (name: string, nextName: string) => {
     // PATCH /commodity-categories/:id { name } — admin only.
     const found = liveCategoriesRef.current.find((c) => c.name === name);
     if (!found) {
-      flash('Reload categories before trying again.');
-      return;
+      throw new Error('Reload categories before trying again.');
     }
-    const next = window.prompt('Rename category:', name);
-    if (!next || !next.trim() || next.trim() === name) return;
     setCategoryError(null);
-    void (async () => {
-      try {
-        await categoriesApi.rename(found.id, next.trim());
-        await refreshCategories();
-        flash('Category renamed');
-      } catch (e) {
-        setCategoryError(liveErr(e, 'Rename failed.'));
-      }
-    })();
+    await categoriesApi.rename(found.id, nextName.trim());
+    await refreshCategories();
+    flash('Category renamed');
   }, [flash, refreshCategories]);
 
   const deleteCategory = useCallback((name: string) => {
