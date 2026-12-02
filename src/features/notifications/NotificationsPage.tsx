@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { EmptyState, Pagination } from '../../components/common/controls';
 import { SortableHeaderButton, useSortableRows } from '../../components/common/sorting';
 import { ApiError } from '../../services/api';
-import { notificationsApi } from '../../services/backend';
+import { notificationsApi, usersApi, type BackendUser } from '../../services/backend';
 import type {
   BackendNotification,
   BackendNotificationStatus,
@@ -21,7 +21,7 @@ const PAGE_SIZE = 20;
 
 const GRID: React.CSSProperties = {
   gridTemplateColumns:
-    '155px minmax(140px,1.1fr) 150px minmax(190px,1.5fr) 90px 95px minmax(190px,1.5fr)',
+    '155px minmax(120px,.9fr) minmax(130px,.9fr) 150px minmax(190px,1.5fr) 90px 95px minmax(190px,1.5fr)',
 };
 
 const TEMPLATES = Object.keys(NOTIFICATION_TEMPLATE_LABELS);
@@ -30,6 +30,7 @@ const STATUSES: BackendNotificationStatus[] = ['queued', 'sent', 'failed'];
 type NotificationSortKey =
   | 'createdAt'
   | 'user'
+  | 'phone'
   | 'template'
   | 'message'
   | 'status'
@@ -70,6 +71,10 @@ function LiveNotificationsPage() {
   const [status, setStatus] = useState<BackendNotificationStatus | ''>('');
   const [template, setTemplate] = useState('');
   const [userId, setUserId] = useState('');
+  const [userSearch, setUserSearch] = useState('');
+  const [userMatches, setUserMatches] = useState<BackendUser[]>([]);
+  const [userSearchLoading, setUserSearchLoading] = useState(false);
+  const [userSearchError, setUserSearchError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState<BackendNotification[]>([]);
   const [total, setTotal] = useState(0);
@@ -80,6 +85,38 @@ function LiveNotificationsPage() {
   useEffect(() => {
     setPage(1);
   }, [tab, status, template, userId]);
+
+  useEffect(() => {
+    const query = userSearch.trim();
+    if (!query || userId) {
+      setUserMatches([]);
+      setUserSearchLoading(false);
+      setUserSearchError(null);
+      return;
+    }
+
+    let active = true;
+    const timeout = window.setTimeout(() => {
+      setUserSearchLoading(true);
+      setUserSearchError(null);
+      void usersApi.list({ search: query, page: 1, limit: 20 })
+        .then(({ data }) => {
+          if (active) setUserMatches(data);
+        })
+        .catch((reason: unknown) => {
+          if (!active) return;
+          setUserMatches([]);
+          setUserSearchError(reason instanceof ApiError ? reason.message : 'Could not search users.');
+        })
+        .finally(() => {
+          if (active) setUserSearchLoading(false);
+        });
+    }, 300);
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+    };
+  }, [userSearch, userId]);
 
   useEffect(() => {
     let active = true;
@@ -135,7 +172,8 @@ function LiveNotificationsPage() {
     (row, key) => {
       switch (key) {
         case 'createdAt': return row.createdAt;
-        case 'user': return row.user?.name || row.user?.firmName || row.user?.phone || '';
+        case 'user': return row.user?.firmName || row.user?.name || '';
+        case 'phone': return row.user?.phone || '';
         case 'template': return notificationTemplateLabel(row.template);
         case 'message': return row.text ?? '';
         case 'status': return notificationStatusLabel(row.status);
@@ -215,14 +253,70 @@ function LiveNotificationsPage() {
             <option key={value} value={value}>{notificationTemplateLabel(value)}</option>
           ))}
         </select>
-        <input
-          className="input"
-          placeholder="User ID"
-          value={userId}
-          onChange={(event) => setUserId(event.target.value)}
-          aria-label="Filter by user ID"
-          style={{ height: 34, width: 190, fontSize: 12.5 }}
-        />
+        <div style={{ position: 'relative', width: 230, flex: 'none' }}>
+          <input
+            className="input"
+            placeholder="Search name or phone"
+            value={userSearch}
+            onChange={(event) => {
+              setUserSearch(event.target.value);
+              setUserId('');
+            }}
+            aria-label="Search users by name or phone"
+            aria-autocomplete="list"
+            aria-expanded={!!userSearch.trim() && !userId && (userSearchLoading || userMatches.length > 0)}
+            style={{ height: 34, width: '100%', fontSize: 12.5 }}
+          />
+          {userSearch.trim() && !userId ? (
+            <div
+              role="listbox"
+              aria-label="Matching users"
+              style={{
+                position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 20,
+                maxHeight: 220, overflowY: 'auto', marginTop: 4, padding: 4,
+                border: '1px solid var(--color-neutral-300)', borderRadius: 8,
+                background: 'var(--color-bg)', boxShadow: 'var(--shadow-md)',
+              }}
+            >
+              {userSearchLoading ? (
+                <div className="text-muted" style={{ padding: '8px 10px', fontSize: 12 }}>Searching…</div>
+              ) : null}
+              {!userSearchLoading && userSearchError ? (
+                <div className="field-error" role="alert" style={{ padding: '8px 10px', fontSize: 12 }}>
+                  {userSearchError}
+                </div>
+              ) : null}
+              {!userSearchLoading && !userSearchError && userMatches.length === 0 ? (
+                <div className="text-muted" style={{ padding: '8px 10px', fontSize: 12 }}>No matching users</div>
+              ) : null}
+              {userMatches.map((user) => (
+                <button
+                  key={user.id}
+                  type="button"
+                  role="option"
+                  aria-selected={false}
+                  onClick={() => {
+                    setUserId(user.id);
+                    setUserSearch(`${user.firmName || user.name || 'User'} · ${user.phone}`);
+                    setPage(1);
+                  }}
+                  style={{
+                    display: 'block', width: '100%', padding: '8px 10px', border: 0,
+                    borderRadius: 5, background: 'transparent', color: 'inherit',
+                    textAlign: 'left', cursor: 'pointer',
+                  }}
+                >
+                  <span style={{ display: 'block', fontSize: 12, fontWeight: 600 }}>
+                    {user.firmName || user.name || 'Unnamed user'}
+                  </span>
+                  <span className="text-muted" style={{ display: 'block', fontSize: 11, marginTop: 2 }}>
+                    {user.phone}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
         <div className="text-muted" style={{ marginLeft: 'auto', fontSize: 12 }}>
           {total} delivery {total === 1 ? 'attempt' : 'attempts'}
         </div>
@@ -232,9 +326,10 @@ function LiveNotificationsPage() {
 
       <div className="panel">
         <div className="table-scroll">
-          <div className="grid-head" style={{ ...GRID, minWidth: 1080 }}>
+          <div className="grid-head" style={{ ...GRID, minWidth: 1120 }}>
             {sortableHeader('TIME', 'createdAt')}
-            {sortableHeader('USER / PHONE', 'user')}
+            {sortableHeader('USER', 'user')}
+            {sortableHeader('PHONE', 'phone')}
             {sortableHeader('TEMPLATE', 'template')}
             {sortableHeader('MESSAGE', 'message')}
             {sortableHeader('STATUS', 'status')}
@@ -247,7 +342,7 @@ function LiveNotificationsPage() {
             </div>
           ) : null}
           {sortedRows.map((row) => (
-            <div key={row.id} className="grid-row" style={{ ...GRID, minWidth: 1080 }}>
+            <div key={row.id} className="grid-row" style={{ ...GRID, minWidth: 1120 }}>
               <div
                 className="text-muted"
                 style={{ fontVariantNumeric: 'tabular-nums' }}
@@ -257,11 +352,11 @@ function LiveNotificationsPage() {
               </div>
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontWeight: 600 }}>
-                  {row.user?.name || row.user?.firmName || '—'}
+                  {row.user?.firmName || row.user?.name || '—'}
                 </div>
-                <div className="text-muted" style={{ fontSize: 11 }}>
-                  {row.user?.phone ?? '—'}
-                </div>
+              </div>
+              <div className="text-muted" style={{ minWidth: 0, fontSize: 11 }}>
+                {row.user?.phone ?? '—'}
               </div>
               <div style={{ minWidth: 0 }}>
                 <span className="tag tag-accent-2" style={{ fontSize: 10, padding: '2px 8px' }}>

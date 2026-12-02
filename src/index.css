@@ -204,24 +204,24 @@ textarea.input { min-height: 90px; resize: vertical; border-radius: var(--radius
 .commission-row-flag { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--color-neutral-400); }
 .commission-row.is-set .commission-row-flag { background: var(--color-accent-600); }
 
-.commission-editor-body { display: flex; flex-direction: column; gap: 14px; padding: 18px; }
+.commission-editor-body { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px 18px; }
 .commission-summary {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 16px; border: 1px solid var(--color-accent-200); border-radius: 12px;
+  padding: 13px 16px; border: 1px solid var(--color-accent-200); border-radius: 10px;
   background: linear-gradient(135deg, var(--color-accent-100), var(--color-bg));
 }
 .commission-summary-label { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--color-neutral-600); }
-.commission-summary-value { font-size: 26px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.commission-summary-value { font-size: 22px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; line-height: 1.15; }
 .commission-summary-meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; font-size: 11px; color: var(--color-neutral-600); }
 .commission-summary-meta .sep { color: var(--color-neutral-400); }
-.commission-edit-card { border: 1px solid var(--color-neutral-300); border-radius: 12px; background: var(--color-bg); overflow: hidden; }
+.commission-edit-card { border: 1px solid var(--color-neutral-300); border-radius: 10px; background: var(--color-bg); overflow: hidden; }
 .commission-edit-head {
   display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
-  padding: 13px 16px; border-bottom: 1px solid var(--color-neutral-200); background: var(--color-neutral-100);
+  padding: 11px 16px; border-bottom: 1px solid var(--color-neutral-200); background: var(--color-neutral-100);
 }
 .commission-edit-title { font-size: 13px; font-weight: 700; }
 .commission-edit-sub { margin: 2px 0 0; font-size: 11.5px; color: var(--color-neutral-600); }
-.commission-edit-body { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
+.commission-edit-body { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; }
 .commission-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .commission-type-toggle { display: inline-flex; padding: 3px; gap: 3px; border-radius: 999px; background: var(--color-neutral-200); }
 .commission-type-toggle .btn { height: 30px; padding: 0 14px; font-size: 12px; border-color: transparent; border-radius: 999px; }
@@ -245,7 +245,7 @@ textarea.input { min-height: 90px; resize: vertical; border-radius: var(--radius
 }
 .commission-preview-label { font-size: 11px; color: var(--color-accent-2-900); }
 .commission-preview-value { font-size: 13px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
-.commission-editor-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.commission-editor-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .commission-editor-actions .btn { height: 36px; padding: 0 18px; font-size: 12.5px; }
 .commission-editor-actions .btn-primary { min-width: 154px; }
 .commission-action-note { margin-left: auto; font-size: 11px; color: var(--color-neutral-600); }
@@ -431,6 +431,7 @@ textarea.input { min-height: 90px; resize: vertical; border-radius: var(--radius
   border-radius: 9px; background: var(--color-accent-100); color: var(--color-accent-700);
 }
 .commodity-card-title { display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 700; line-height: 1.3; }
+.commission-editor-category { font-size: 22px; font-weight: 750; line-height: 1.2; color: var(--color-neutral-900); overflow-wrap: anywhere; }
 .commodity-card-sub {
   margin: 2px 0 0; font-size: 11.5px; line-height: 1.4;
   color: color-mix(in srgb, var(--color-text) 55%, transparent);
@@ -719,7 +720,7 @@ textarea.input { min-height: 90px; resize: vertical; border-radius: var(--radius
   .queue-grid { grid-template-columns: minmax(0, 1fr); }
   .broker-grid { grid-template-columns: minmax(0, 1fr); }
   .commission-editor-actions .btn { flex: 1; }
-  .commission-action-note { margin-left: 0; width: 100%; }
+  .commission-editor-actions .btn-primary { flex-basis: 100%; }
   .listing-footer-actions { width: 100%; margin-left: 0; }
   .listing-footer-actions .btn { flex: 1; }
   .header-meta { display: none !important; }

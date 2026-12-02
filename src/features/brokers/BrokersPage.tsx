@@ -390,10 +390,6 @@ export function BrokersPage() {
 
           <div className="panel" ref={addBrokerPanel} style={{ padding: 16 }}>
             <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>Add a broker</div>
-            <p className="text-muted" style={{ fontSize: 11.5, lineHeight: 1.5, marginBottom: 12 }}>
-              Name and phone only. Adding a broker creates their pending invite automatically, so they can
-              log in with OTP straight away. Rates are set separately below.
-            </p>
             <form
               onSubmit={(event) => {
                 event.preventDefault();

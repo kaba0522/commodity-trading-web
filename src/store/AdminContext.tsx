@@ -504,6 +504,7 @@ function mapBackendNegotiation(n: BackendNegotiation, index: number): Negotiatio
 
   return {
     id: index + 1,
+    createdAt: n.createdAt,
     item: n.listing?.itemName ?? '—',
     seller: cleanDisplayName(n.seller?.firmName) || cleanDisplayName(n.seller?.name) || '—',
     buyer: cleanDisplayName(n.buyer?.firmName) || cleanDisplayName(n.buyer?.name) || '—',

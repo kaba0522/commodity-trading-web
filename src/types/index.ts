@@ -74,6 +74,7 @@ export interface NegoMessage {
 
 export interface Negotiation {
   id: number;
+  createdAt?: string;
   item: string;
   seller: string;
   buyer: string;

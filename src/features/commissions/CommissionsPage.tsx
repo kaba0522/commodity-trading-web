@@ -169,6 +169,13 @@ export function CommissionsPage() {
     ? commissionAmount(type, numericRate, 100, 2500)
     : null;
 
+  const resetChanges = () => {
+    if (!selectedRow) return;
+    setType(selectedRow.commissionType ?? 'per_bag');
+    setRate(selectedRow.commissionRate != null ? String(selectedRow.commissionRate) : '');
+    setFormError(null);
+  };
+
   return (
     <>
       {!liveMode ? (
@@ -303,10 +310,10 @@ export function CommissionsPage() {
                 </svg>
               </span>
               <div style={{ minWidth: 0 }}>
-                <div className="commodity-card-title" id="commission-editor-title">Category default</div>
-                <p className="commodity-card-sub">
-                  {selectedRow ? `Editing ${selectedRow.categoryName}` : 'Pick a category from the list.'}
-                </p>
+                <div className="commission-editor-category" id="commission-editor-title">
+                  {selectedRow?.categoryName ?? 'Select a category'}
+                </div>
+                <p className="commodity-card-sub">Category default</p>
               </div>
             </div>
             {loading ? <span className="commodity-loading">Loading…</span> : null}
@@ -339,12 +346,12 @@ export function CommissionsPage() {
             <div className="commission-edit-card">
               <div className="commission-edit-head">
                 <div style={{ minWidth: 0 }}>
-                  <div className="commission-edit-title">New default</div>
-                  <p className="commission-edit-sub">Set how commission is calculated for future trades.</p>
+                  <div className="commission-edit-title">Commission settings</div>
+                  <p className="commission-edit-sub">Changes apply to future trades only.</p>
                 </div>
                 {selectedRow ? (
                   <span className={`tag ${isDirty ? 'tag-accent-2' : 'tag-neutral'}`}>
-                    {isDirty ? 'Unsaved changes' : selectedRow.isSet ? 'No changes' : 'New rate'}
+                    {isDirty ? 'Unsaved changes' : selectedRow.isSet ? 'Up to date' : 'Not set'}
                   </span>
                 ) : null}
               </div>
@@ -405,6 +412,24 @@ export function CommissionsPage() {
             </div>
 
             <div className="commission-editor-actions">
+              {isDirty ? (
+                <button
+                  className="btn btn-secondary"
+                  type="button"
+                  onClick={resetChanges}
+                  disabled={!canEdit || saving}
+                >
+                  Reset
+                </button>
+              ) : null}
+              <button
+                className="btn btn-danger-ghost"
+                type="button"
+                onClick={() => selectedRow && setRemoveTarget(selectedRow)}
+                disabled={!selectedRow?.isSet || saving || busyId === selectedRow?.categoryId}
+              >
+                {busyId === selectedRow?.categoryId ? 'Removing…' : 'Remove default'}
+              </button>
               <button
                 className="btn btn-primary"
                 type="button"
@@ -419,31 +444,8 @@ export function CommissionsPage() {
                       ? 'Update default'
                       : 'Set default'}
               </button>
-              <button
-                className="btn btn-danger-ghost"
-                type="button"
-                onClick={() => selectedRow && setRemoveTarget(selectedRow)}
-                disabled={!selectedRow?.isSet || saving || busyId === selectedRow?.categoryId}
-              >
-                {busyId === selectedRow?.categoryId ? 'Removing…' : 'Remove default'}
-              </button>
-              <span className="commission-action-note">Applies to future trades only.</span>
             </div>
 
-            <div className="commission-lookup">
-              <div className="commission-lookup-title">Lookup order</div>
-              <div className="commission-lookup-flow">
-                <span className="commission-lookup-step">Broker commodity</span>
-                <span className="commission-arrow" aria-hidden="true">→</span>
-                <span className="commission-lookup-step">Broker category</span>
-                <span className="commission-arrow" aria-hidden="true">→</span>
-                <span className="commission-lookup-step is-current">Category default</span>
-              </div>
-              <p className="commission-lookup-note">
-                Self / free-text brokers pay no commission. If no rate matches, the trade is marked{' '}
-                <em>not_set</em> until an admin fills it in.
-              </p>
-            </div>
           </div>
         </section>
       </div>

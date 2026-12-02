@@ -33,7 +33,10 @@ export function DashboardPage() {
 
   const dataErrors = [listingsError, invitesError, freightError]
     .filter((error): error is string => Boolean(error));
-  const live = negotiations.filter((n) => n.state !== 'Completed');
+  const live = negotiations
+    .filter((n) => n.state !== 'Completed')
+    .sort((a, b) => Date.parse(b.createdAt ?? '') - Date.parse(a.createdAt ?? ''));
+  const latestLive = live.slice(0, 10);
   const sellActive = rows.filter((r) => r.side === 'SELL' && r.status === 'Active');
   const buyActive = rows.filter((r) => r.side === 'BUY' && r.status === 'Active');
   const noPrice = rows.filter((r) => r.price == null && r.status === 'Active');
@@ -134,7 +137,7 @@ export function DashboardPage() {
             <div style={{ fontWeight: 700, fontSize: 15 }}>Negotiations happening now</div>
             <Link to="/negotiations" style={{ fontSize: 12, color: 'var(--color-accent-700)', fontWeight: 600 }}>See all →</Link>
           </div>
-          {live.map((n) => (
+          {latestLive.map((n) => (
             <div key={n.id} style={{ padding: '13px 18px', borderBottom: '1px solid var(--color-neutral-200)', display: 'flex', gap: 14, alignItems: 'center' }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 13, fontWeight: 600 }}>{n.item}</div>

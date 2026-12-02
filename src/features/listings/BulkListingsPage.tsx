@@ -135,23 +135,20 @@ function SectionTitle({ children }: { children: ReactNode }) {
 }
 
 function FormSection({
-  step,
   title,
   subtitle,
   children,
 }: {
-  step: number;
   title: string;
-  subtitle: string;
+  subtitle?: string;
   children: ReactNode;
 }) {
   return (
     <section className="listing-form-section">
       <div className="listing-section-head">
-        <span className="listing-step-num" aria-hidden="true">{step}</span>
         <div style={{ minWidth: 0 }}>
           <div className="listing-section-title">{title}</div>
-          <p className="listing-section-sub">{subtitle}</p>
+          {subtitle ? <p className="listing-section-sub">{subtitle}</p> : null}
         </div>
       </div>
       <div className="listing-section-body">{children}</div>
@@ -752,7 +749,7 @@ export function BulkListingsPage() {
         <div
           className="tools-tablist"
           role="tablist"
-          aria-label="Listing tools"
+          aria-label="Add listing"
           onKeyDown={(event) => {
             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
             event.preventDefault();
@@ -827,9 +824,7 @@ export function BulkListingsPage() {
 
           <div className="listing-add-body">
             <FormSection
-              step={1}
               title="Ownership"
-              subtitle="Choose which side this appears on and who owns it."
             >
               <div className="form-2col">
                 <Field label="Listing side" required>
@@ -866,9 +861,7 @@ export function BulkListingsPage() {
             </FormSection>
 
             <FormSection
-              step={2}
               title="Commodity"
-              subtitle="Category and commodity are required. Quality is optional."
             >
               <div className="form-3col">
                 <Field label="Category" required>
@@ -946,11 +939,7 @@ export function BulkListingsPage() {
             </FormSection>
 
             <FormSection
-              step={3}
               title="Listing details"
-              subtitle={addSide === 'SELL'
-                ? 'Quantity is required; pricing and terms are optional.'
-                : 'Quantity is required; buy requirements use your profile defaults.'}
             >
               <div className="form-2col">
                 <Field label="Quantity (bags)" required>
@@ -1029,7 +1018,7 @@ export function BulkListingsPage() {
           </div>
 
           <div className="listing-add-footer">
-            <span className="listing-footer-note">Required fields are marked *</span>
+            {/* <span className="listing-footer-note">Required fields are marked *</span> */}
             <div className="listing-footer-actions">
               <button
                 className="btn btn-secondary"
