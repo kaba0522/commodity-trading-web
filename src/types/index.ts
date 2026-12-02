@@ -30,6 +30,7 @@ export interface UserRecord {
   phone: string;
   modes: string[];
   status: 'Active' | 'Pending' | 'Suspended';
+  backendStatus?: string;
   invitedBy: string;
   lastActive: string;
   paymentTerms: string;
@@ -74,6 +75,7 @@ export interface NegoMessage {
 
 export interface Negotiation {
   id: number;
+  backendId?: string;
   createdAt?: string;
   item: string;
   seller: string;

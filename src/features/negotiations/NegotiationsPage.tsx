@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { EmptyState, Field, FilterTag, Pagination, usePagination } from '../../components/common/controls';
 import { STATUS_CLS } from '../../data/constants';
 import { useAdmin } from '../../store/AdminContext';
@@ -9,6 +9,8 @@ export function NegotiationsPage() {
   const {
     negotiations, negoFilter, setNegoFilter, selectedNegoId, selectNego,
     negotiationsLoading, negotiationsError,
+    refreshNegotiations,
+    negotiationDetailLoading, negotiationDetailError,
     nudgeMessage, setNudgeMessage, relayPrice, setRelayPrice,
     relaySide, setRelaySide, nudge, relay, searchQuery, liveMode,
   } = admin;
@@ -25,6 +27,14 @@ export function NegotiationsPage() {
   } = usePagination(list, 8, `${negoFilter}|${searchQuery}`);
 
   const active = negotiations.find((n) => n.id === selectedNegoId) ?? negotiations[0];
+
+  useEffect(() => {
+    if (liveMode) void refreshNegotiations();
+  }, [liveMode, refreshNegotiations]);
+
+  useEffect(() => {
+    if (active && active.id !== selectedNegoId) selectNego(active.id);
+  }, [active?.id, selectedNegoId, selectNego]);
 
   const expiry = (urgent: boolean): React.CSSProperties => ({
     fontSize: 11.5, marginTop: 2, fontWeight: 600, color: urgent ? '#d64545' : 'var(--color-neutral-600)',
@@ -104,6 +114,12 @@ export function NegotiationsPage() {
               </div>
             </div>
             <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12, background: 'var(--color-neutral-100)' }}>
+              {negotiationDetailLoading ? (
+                <div className="text-muted" role="status" style={{ fontSize: 12 }}>Loading full thread…</div>
+              ) : null}
+              {negotiationDetailError ? (
+                <div className="field-error" role="alert">{negotiationDetailError}</div>
+              ) : null}
               {active.thread.map((m, i) => {
                 const isBuyer = m.side === 'buyer';
                 const isAdmin = m.side === 'admin';

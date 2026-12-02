@@ -99,6 +99,7 @@ export function SettingsPage() {
     saveFreightExpiry,
     flash,
     liveMode, settingsLoading, settingsError,
+    refreshLiveSettings,
     tosVersions, tosVersionsLoading, tosVersionsError, refreshTosVersions, publishTosVersion,
   } = admin;
 
@@ -121,14 +122,14 @@ export function SettingsPage() {
     void refreshTosVersions();
   }, [liveMode, refreshTosVersions]);
 
-  // Negotiation settings are local to this page; one list call fills all six fields.
+  // Reuse the shared settings load; it also supplies the expiry values used elsewhere.
   useEffect(() => {
     if (!liveMode) return;
     let active = true;
     setNegotiationLoading(true);
     setNegotiationError(null);
-    void settingsApi.list({ limit: 100 })
-      .then(({ data }) => {
+    void refreshLiveSettings()
+      .then((data) => {
         if (active) setNegotiationForm(negotiationFormFromSettings(data));
       })
       .catch((error: unknown) => {
@@ -138,7 +139,7 @@ export function SettingsPage() {
         if (active) setNegotiationLoading(false);
       });
     return () => { active = false; };
-  }, [liveMode]);
+  }, [liveMode, refreshLiveSettings]);
 
   const updateNegotiationField = (field: keyof NegotiationForm, value: string) => {
     setNegotiationForm((previous) => ({ ...previous, [field]: value }));
@@ -195,6 +196,8 @@ export function SettingsPage() {
         settingsApi.update('min_offer_pct', { value: minPct }),
         settingsApi.update('notification_max_attempts', { value: attempts }),
       ]);
+      const savedSettings = await refreshLiveSettings(true);
+      setNegotiationForm(negotiationFormFromSettings(savedSettings));
       setNegotiationSuccess('Negotiation settings saved.');
     } catch (error) {
       setNegotiationError(error instanceof ApiError ? error.message : 'Could not save negotiation settings.');

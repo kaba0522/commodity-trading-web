@@ -36,6 +36,7 @@ import {
   type BackendBroker,
   type BackendCategory,
   type BackendCommodity,
+  type BackendSetting,
   type BackendQuality,
   type QualityBulkCreateResult,
   type BackendUser,
@@ -62,7 +63,7 @@ interface AdminState {
   refreshUsers: () => Promise<void>;
   userFilter: string;
   setUserFilter: (f: string) => void;
-  suspendUser: (id: number) => void;
+  setUserStatus: (id: number, status: 'active' | 'suspended', reason: string) => Promise<boolean>;
   updateUser: (id: number, updates: Pick<UserRecord, 'firm' | 'owner' | 'modes' | 'paymentTerms'>) => boolean;
 
   invites: Invite[];
@@ -108,6 +109,8 @@ interface AdminState {
   setNegoFilter: (f: 'active' | 'done') => void;
   selectedNegoId: number;
   selectNego: (id: number) => void;
+  negotiationDetailLoading: boolean;
+  negotiationDetailError: string | null;
   nudgeMessage: string;
   setNudgeMessage: (v: string) => void;
   relayPrice: string;
@@ -116,7 +119,7 @@ interface AdminState {
   setRelaySide: (v: 'as Seller' | 'as Buyer') => void;
   negotiationsLoading: boolean;
   negotiationsError: string | null;
-  refreshNegotiations: () => Promise<void>;
+  refreshNegotiations: (force?: boolean) => Promise<void>;
   nudge: () => Promise<void>;
   relay: () => Promise<void>;
 
@@ -125,7 +128,7 @@ interface AdminState {
   liveTrades: BackendTrade[];
   tradesLoading: boolean;
   tradesError: string | null;
-  refreshTrades: () => Promise<void>;
+  refreshTrades: (force?: boolean) => Promise<void>;
   cancelTrade: (id: string) => Promise<void>;
   setTradeBroker: (id: string, body: { brokerId?: string | null; isSelf?: boolean }) => Promise<void>;
   exportCsv: (kind: 'trades' | 'listings' | 'generic', filename: string, rows: string[][]) => void;
@@ -251,7 +254,7 @@ interface AdminState {
   refreshListings: (commodityId?: string) => Promise<void>;
   settingsLoading: boolean;
   settingsError: string | null;
-  refreshLiveSettings: () => Promise<void>;
+  refreshLiveSettings: (force?: boolean) => Promise<BackendSetting[]>;
   liveCategories: BackendCategory[];
   categoryError: string | null;
   refreshCategories: () => Promise<void>;
@@ -504,6 +507,7 @@ function mapBackendNegotiation(n: BackendNegotiation, index: number): Negotiatio
 
   return {
     id: index + 1,
+    backendId: n.id,
     createdAt: n.createdAt,
     item: n.listing?.itemName ?? '—',
     seller: cleanDisplayName(n.seller?.firmName) || cleanDisplayName(n.seller?.name) || '—',
@@ -554,6 +558,7 @@ function mapBackendUser(u: BackendUser, index: number): UserRecord {
     phone: displayPhone(u.phone),
     modes,
     status: status === 'suspended' || status === 'deactivated' ? 'Suspended' : 'Active',
+    backendStatus: status,
     invitedBy: cleanDisplayName(u.invitedBy) || '—',
     lastActive: validLast
       ? `Updated ${last.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}`
@@ -593,8 +598,13 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [liveNegotiations, setLiveNegotiations] = useState<BackendNegotiation[]>([]);
   const [negotiationsLoading, setNegotiationsLoading] = useState(false);
   const [negotiationsError, setNegotiationsError] = useState<string | null>(null);
+  const [negotiationDetailLoading, setNegotiationDetailLoading] = useState(false);
+  const [negotiationDetailError, setNegotiationDetailError] = useState<string | null>(null);
   const [negoFilter, setNegoFilter] = useState<'active' | 'done'>('active');
   const [selectedNegoId, setSelectedNegoId] = useState(0);
+  const selectedNegoBackendId = useRef<string | null>(null);
+  const negotiationDetailRequest = useRef(0);
+  const negotiationDetailsLoaded = useRef(new Set<string>());
   const [nudgeMessage, setNudgeMessage] = useState('');
   const [relayPrice, setRelayPrice] = useState('');
   const [relaySide, setRelaySide] = useState<'as Seller' | 'as Buyer'>('as Seller');
@@ -603,6 +613,10 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [liveTrades, setLiveTrades] = useState<BackendTrade[]>([]);
   const [tradesLoading, setTradesLoading] = useState(false);
   const [tradesError, setTradesError] = useState<string | null>(null);
+  const tradesLoaded = useRef(false);
+  const tradesRequest = useRef<Promise<void> | null>(null);
+  const negotiationsLoaded = useRef(false);
+  const negotiationsRequest = useRef<Promise<void> | null>(null);
 
   const [brokers, setBrokers] = useState<Broker[]>([]);
   const [brokersLoading, setBrokersLoading] = useState(false);
@@ -678,6 +692,8 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [listingTotalPages, setListingTotalPages] = useState(0);
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
+  const settingsLoaded = useRef<BackendSetting[] | null>(null);
+  const settingsRequest = useRef<Promise<BackendSetting[]> | null>(null);
   const [liveCategories, setLiveCategories] = useState<BackendCategory[]>([]);
   const [categoryError, setCategoryError] = useState<string | null>(null);
   const [liveCommodities, setLiveCommodities] = useState<BackendCommodity[]>([]);
@@ -784,16 +800,24 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     setUsersLoading(true);
     setUsersError(null);
     try {
-      const all: BackendUser[] = [];
-      let page = 1;
-      let totalPages = 1;
-      do {
-        const { data, meta } = await usersApi.list({ page, limit: 100 });
-        all.push(...data);
-        totalPages = meta?.totalPages ?? 1;
-        page += 1;
-      } while (page <= totalPages);
-      setUsers(all.map(mapBackendUser));
+      const statuses = ['active', 'suspended'] as const;
+      const usersByStatus = await Promise.all(statuses.map(async (status) => {
+        const statusUsers: BackendUser[] = [];
+        let page = 1;
+        let totalPages = 1;
+        do {
+          const { data, meta } = await usersApi.list({ status, page, limit: 100 });
+          statusUsers.push(...data);
+          totalPages = meta?.totalPages ?? 1;
+          page += 1;
+        } while (page <= totalPages);
+        return statusUsers;
+      }));
+      const uniqueUsers = new Map<string, BackendUser>();
+      usersByStatus.flat().forEach((user) => uniqueUsers.set(user.id, user));
+      setUsers([...uniqueUsers.values()]
+        .filter((user) => user.status.toLowerCase() !== 'deactivated' && !user.deletedAt)
+        .map(mapBackendUser));
     } catch (e) {
       setUsers([]);
       setUsersError(liveErr(e, 'Could not load users.'));
@@ -802,71 +826,146 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     }
   }, [liveMode]);
 
-  const refreshTrades = useCallback(async () => {
+  const refreshTrades = useCallback(async (force = false) => {
     if (!liveMode) return;
-    setTradesLoading(true);
-    setTradesError(null);
+    if (tradesRequest.current) {
+      await tradesRequest.current;
+      if (!force) return;
+    }
+    if (tradesLoaded.current && !force) return;
+
+    const request = (async () => {
+      setTradesLoading(true);
+      setTradesError(null);
+      try {
+        const all: BackendTrade[] = [];
+        let page = 1;
+        let totalPages = 1;
+        do {
+          const { data, meta } = await tradesApi.list({ page, limit: 100 });
+          all.push(...data);
+          totalPages = meta?.totalPages ?? 1;
+          page += 1;
+        } while (page <= totalPages);
+        setLiveTrades(all);
+        setTrades(all.map(mapBackendTrade));
+        tradesLoaded.current = true;
+      } catch (e) {
+        setLiveTrades([]);
+        setTrades([]);
+        tradesLoaded.current = false;
+        setTradesError(liveErr(e, 'Could not load trades.'));
+      } finally {
+        setTradesLoading(false);
+      }
+    })();
+    tradesRequest.current = request;
     try {
-      const all: BackendTrade[] = [];
-      let page = 1;
-      let totalPages = 1;
-      do {
-        const { data, meta } = await tradesApi.list({ page, limit: 100 });
-        all.push(...data);
-        totalPages = meta?.totalPages ?? 1;
-        page += 1;
-      } while (page <= totalPages);
-      setLiveTrades(all);
-      setTrades(all.map(mapBackendTrade));
-    } catch (e) {
-      setLiveTrades([]);
-      setTrades([]);
-      setTradesError(liveErr(e, 'Could not load trades.'));
+      await request;
     } finally {
-      setTradesLoading(false);
+      if (tradesRequest.current === request) tradesRequest.current = null;
     }
   }, [liveMode]);
 
-  const refreshNegotiations = useCallback(async () => {
-    if (!liveMode) return;
-    setNegotiationsLoading(true);
-    setNegotiationsError(null);
-    try {
-      const all: BackendNegotiation[] = [];
-      let page = 1;
-      let totalPages = 1;
-      do {
-        // Without scope=all the API only returns threads involving the caller.
-        const { data, meta } = await negotiationsApi.list({ scope: 'all', page, limit: 100 });
-        all.push(...data);
-        totalPages = meta?.totalPages ?? 1;
-        page += 1;
-      } while (page <= totalPages);
+  const loadNegotiationDetail = useCallback(async (backendId: string, force = false) => {
+    const requestId = negotiationDetailRequest.current + 1;
+    negotiationDetailRequest.current = requestId;
+    if (!force && negotiationDetailsLoaded.current.has(backendId)) {
+      setNegotiationDetailLoading(false);
+      setNegotiationDetailError(null);
+      return;
+    }
 
-      // The list omits messages/offers; the detail endpoint has the full thread.
-      const detailed = await Promise.all(all.map((row) =>
-        negotiationsApi.getById(row.id).catch(() => row)));
-      setLiveNegotiations(detailed);
-      setNegotiations(detailed.map((n, i) => mapBackendNegotiation(n, i)));
-    } catch (e) {
-      setLiveNegotiations([]);
-      setNegotiations([]);
-      setNegotiationsError(liveErr(e, 'Could not load negotiations.'));
+    setNegotiationDetailLoading(true);
+    setNegotiationDetailError(null);
+    try {
+      const detail = await negotiationsApi.getById(backendId);
+      if (requestId !== negotiationDetailRequest.current) return;
+      negotiationDetailsLoaded.current.add(backendId);
+      setLiveNegotiations((current) =>
+        current.map((row) => row.id === backendId ? detail : row),
+      );
+      setNegotiations((current) =>
+        current.map((row, index) =>
+          row.backendId === backendId ? mapBackendNegotiation(detail, index) : row,
+        ),
+      );
+    } catch (error) {
+      if (requestId !== negotiationDetailRequest.current) return;
+      setNegotiationDetailError(liveErr(error, 'Could not load this negotiation thread.'));
     } finally {
-      setNegotiationsLoading(false);
+      if (requestId === negotiationDetailRequest.current) setNegotiationDetailLoading(false);
+    }
+  }, []);
+
+  const refreshNegotiations = useCallback(async (force = false) => {
+    if (!liveMode) return;
+    if (negotiationsRequest.current) {
+      await negotiationsRequest.current;
+      if (!force) return;
+    }
+    if (negotiationsLoaded.current && !force) return;
+
+    const request = (async () => {
+      negotiationDetailRequest.current += 1;
+      negotiationDetailsLoaded.current.clear();
+      setNegotiationDetailLoading(false);
+      setNegotiationDetailError(null);
+      setNegotiationsLoading(true);
+      setNegotiationsError(null);
+      try {
+        const all: BackendNegotiation[] = [];
+        let page = 1;
+        let totalPages = 1;
+        do {
+          // Without scope=all the API only returns threads involving the caller.
+          const { data, meta } = await negotiationsApi.list({ scope: 'all', page, limit: 100 });
+          all.push(...data);
+          totalPages = meta?.totalPages ?? 1;
+          page += 1;
+        } while (page <= totalPages);
+
+        const selectedIndex = selectedNegoBackendId.current
+          ? all.findIndex((row) => row.id === selectedNegoBackendId.current)
+          : -1;
+        if (selectedIndex >= 0) {
+          setSelectedNegoId(selectedIndex + 1);
+        } else if (selectedNegoBackendId.current) {
+          selectedNegoBackendId.current = null;
+          setSelectedNegoId(0);
+        }
+        setLiveNegotiations(all);
+        setNegotiations(all.map((n, i) => mapBackendNegotiation(n, i)));
+        negotiationsLoaded.current = true;
+      } catch (e) {
+        setLiveNegotiations([]);
+        setNegotiations([]);
+        selectedNegoBackendId.current = null;
+        setSelectedNegoId(0);
+        negotiationsLoaded.current = false;
+        setNegotiationsError(liveErr(e, 'Could not load negotiations.'));
+      } finally {
+        setNegotiationsLoading(false);
+      }
+    })();
+    negotiationsRequest.current = request;
+    try {
+      await request;
+    } finally {
+      if (negotiationsRequest.current === request) negotiationsRequest.current = null;
     }
   }, [liveMode]);
 
   const cancelTrade = useCallback(async (id: string) => {
     await tradesApi.cancel(id);
     flash('Trade cancelled');
-    await refreshTrades();
+    await refreshTrades(true);
   }, [flash, refreshTrades]);
 
   const setTradeBroker = useCallback(async (id: string, body: { brokerId?: string | null; isSelf?: boolean }) => {
     await tradesApi.setBroker(id, body);
     flash('Broker selection saved');
-    await refreshTrades();
+    await refreshTrades(true);
   }, [flash, refreshTrades]);
 
   const refreshListings = useCallback(async (commodityId?: string) => {
@@ -994,46 +1093,49 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     }
   }, [liveMode, freightSearch, freightPage]);
 
-  const refreshLiveSettings = useCallback(async () => {
-    if (!liveMode) return;
-    setSettingsLoading(true);
-    setSettingsError(null);
-    try {
-      const readExpiryTime = async (key: string) => {
-        try {
-          const setting = await settingsApi.getByKey(key);
-          const time = (setting.value as { time?: unknown } | null)?.time;
+  const refreshLiveSettings = useCallback(async (force = false) => {
+    if (!liveMode) return [];
+    if (settingsRequest.current) {
+      const current = await settingsRequest.current;
+      if (!force) return current;
+    }
+    if (settingsLoaded.current && !force) return settingsLoaded.current;
+
+    const request = (async () => {
+      setSettingsLoading(true);
+      setSettingsError(null);
+      try {
+        const { data } = await settingsApi.list({ limit: 100 });
+        const readExpiryTime = (key: string) => {
+          const value = data.find((setting) => setting.key === key)?.value;
+          const time = value && typeof value === 'object' && !Array.isArray(value)
+            ? (value as Record<string, unknown>).time
+            : undefined;
           return typeof time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : '02:00';
-        } catch (e) {
-          // A missing row means this cutoff has not been configured yet.
-          if (e instanceof ApiError && e.status === 404) return '02:00';
-          throw e;
-        }
-      };
-      const [priceTime, freightTime] = await Promise.all([
-        readExpiryTime('price_expiry_time'),
-        readExpiryTime('freight_expiry_time'),
-      ]);
-      setExpiryTime(priceTime);
-      setFreightExpiryTime(freightTime);
-      await ensureCategories();
-    } catch (e) {
-      setSettingsError(liveErr(e, 'Could not load settings.'));
+        };
+        setExpiryTime(readExpiryTime('price_expiry_time'));
+        setFreightExpiryTime(readExpiryTime('freight_expiry_time'));
+        settingsLoaded.current = data;
+        return data;
+      } catch (error) {
+        settingsLoaded.current = null;
+        setSettingsError(liveErr(error, 'Could not load settings.'));
+        throw error;
+      } finally {
+        setSettingsLoading(false);
+      }
+    })();
+    settingsRequest.current = request;
+    try {
+      return await request;
     } finally {
-      setSettingsLoading(false);
+      if (settingsRequest.current === request) settingsRequest.current = null;
     }
-  }, [liveMode, ensureCategories]);
+  }, [liveMode]);
 
   useEffect(() => {
-    if (liveMode) void refreshLiveSettings();
+    if (liveMode) void refreshLiveSettings().catch(() => undefined);
   }, [liveMode, refreshLiveSettings]);
-
-  useEffect(() => {
-    if (liveMode) {
-      void refreshTrades();
-      void refreshNegotiations();
-    }
-  }, [liveMode, refreshTrades, refreshNegotiations]);
 
   const refreshCommodities = useCallback(async (categoryId?: string) => {
     if (!liveMode) return;
@@ -1129,23 +1231,64 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     flash('Terms version published — users will re-accept on next login');
   }, [refreshTosVersions, flash]);
 
-  const suspendUser = useCallback((id: number) => {
-    setUsers((prev) => {
-      const target = prev.find((u) => u.id === id);
-      if (target) {
-        logAudit({
-          admin: 'Kunj Bihari', action: 'User access', entity: target.firm,
-          before: target.status, after: target.status === 'Suspended' ? 'Active' : 'Suspended',
-        });
+  const setUserStatus = useCallback(async (
+    id: number,
+    status: 'active' | 'suspended',
+    reason: string,
+  ): Promise<boolean> => {
+    const target = users.find((user) => user.id === id);
+    if (!target) {
+      flash('This user is stale — reload the list before changing access.');
+      return false;
+    }
+
+    if (liveMode) {
+      if (!target.backendId || target.backendStatus === 'deactivated') {
+        flash(target.backendStatus === 'deactivated'
+          ? 'Deleted accounts cannot be restored.'
+          : 'This user cannot be changed — reload the list.');
+        return false;
       }
-      return prev.map((u) => (u.id === id
-        ? { ...u, status: u.status === 'Suspended' ? 'Active' : 'Suspended' }
-        : u));
+      const trimmedReason = reason.trim();
+      if (trimmedReason.length < 3 || trimmedReason.length > 500) {
+        flash('The reason must be 3–500 characters.');
+        return false;
+      }
+
+      try {
+        const updated = await usersApi.setStatus(target.backendId, status, trimmedReason);
+        setUsers((prev) => prev.map((user) =>
+          user.backendId === updated.id
+            ? {
+              ...user,
+              status: updated.status === 'suspended' ? 'Suspended' : 'Active',
+              backendStatus: updated.status,
+            }
+            : user));
+        flash(status === 'suspended'
+          ? `User suspended.${updated.closedNegotiations > 0
+            ? ` ${updated.closedNegotiations} open negotiation${updated.closedNegotiations === 1 ? '' : 's'} closed.`
+            : ''}`
+          : 'User access restored.');
+        return true;
+      } catch (error) {
+        flash(liveErr(error, 'Could not update user access.'));
+        return false;
+      }
+    }
+
+    const nextStatus = status === 'suspended' ? 'Suspended' : 'Active';
+    setUsers((prev) => prev.map((user) => (user.id === id ? { ...user, status: nextStatus } : user)));
+    logAudit({
+      admin: 'Kunj Bihari',
+      action: 'User access',
+      entity: target.firm,
+      before: target.status,
+      after: nextStatus,
     });
-    flash(liveMode
-      ? 'Changed locally only — this change is not saved yet'
-      : 'Access updated — logged to the audit trail');
-  }, [flash, logAudit, liveMode]);
+    flash('Access updated — logged to the audit trail');
+    return true;
+  }, [users, liveMode, flash, logAudit]);
 
   const updateUser = useCallback((
     id: number,
@@ -1490,7 +1633,18 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       : 'Listing restored as N/A — add a price to make it active');
   }, [flash, logAudit, liveMode, rows, refreshListings]);
 
-  const selectNego = useCallback((id: number) => setSelectedNegoId(id), []);
+  const selectNego = useCallback((id: number) => {
+    setSelectedNegoId(id);
+    const selected = negotiations.find((row) => row.id === id);
+    if (!selected?.backendId || !liveMode) {
+      selectedNegoBackendId.current = null;
+      setNegotiationDetailLoading(false);
+      setNegotiationDetailError(null);
+      return;
+    }
+    selectedNegoBackendId.current = selected.backendId;
+    void loadNegotiationDetail(selected.backendId);
+  }, [liveMode, negotiations, loadNegotiationDetail]);
 
   const nudge = useCallback(async () => {
     if (!liveMode) {
@@ -1511,11 +1665,12 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       await negotiationsApi.sendMessage(negotiation.id, { message });
       setNudgeMessage('');
       flash('Message sent, attributed to the admin account');
-      await refreshNegotiations();
+      await refreshNegotiations(true);
+      await loadNegotiationDetail(negotiation.id, true);
     } catch (e) {
       flash(liveErr(e, 'Could not send the message.'));
     }
-  }, [liveMode, liveNegotiations, selectedNegoId, nudgeMessage, flash, refreshNegotiations]);
+  }, [liveMode, liveNegotiations, selectedNegoId, nudgeMessage, flash, refreshNegotiations, loadNegotiationDetail]);
 
   const relay = useCallback(async () => {
     if (!liveMode) {
@@ -1544,11 +1699,12 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       await negotiationsApi.relayOffer(negotiation.id, { price: amount, side, onBehalfOfUserId });
       setRelayPrice('');
       flash('Offer relayed on their behalf — both parties see the admin tag');
-      await refreshNegotiations();
+      await refreshNegotiations(true);
+      await loadNegotiationDetail(negotiation.id, true);
     } catch (e) {
       flash(liveErr(e, 'Could not relay this offer. The listing may be locked in a negotiation.'));
     }
-  }, [liveMode, liveNegotiations, selectedNegoId, relayPrice, relaySide, flash, refreshNegotiations]);
+  }, [liveMode, liveNegotiations, selectedNegoId, relayPrice, relaySide, flash, refreshNegotiations, loadNegotiationDetail]);
 
   const exportCsv = useCallback((kind: 'trades' | 'listings' | 'generic', filename: string, csvRows: string[][]) => {
     downloadCsv(filename, csvRows);
@@ -2052,7 +2208,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<AdminState>(() => ({
     searchQuery, setSearchQuery, toast, flash,
-    users, userFilter, setUserFilter, suspendUser, updateUser,
+    users, userFilter, setUserFilter, setUserStatus, updateUser,
     usersLoading, usersError, refreshUsers,
     invites, revokeInvite,
     inviteePhone, setInviteePhone, inviteeFirm, setInviteeFirm,
@@ -2070,6 +2226,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     editReason, setEditReason, editError, saveEdit, forceExpire, withdrawListing, restoreListing,
     negotiations, negoFilter, setNegoFilter, selectedNegoId, selectNego,
     negotiationsLoading, negotiationsError, refreshNegotiations,
+    negotiationDetailLoading, negotiationDetailError,
     nudgeMessage, setNudgeMessage, relayPrice, setRelayPrice, relaySide, setRelaySide,
     nudge, relay,
     trades, liveTrades, tradesLoading, tradesError, refreshTrades, cancelTrade, setTradeBroker,
@@ -2114,13 +2271,14 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     tosVersions, tosVersionsLoading, tosVersionsError, refreshTosVersions, publishTosVersion,
   }), [
     searchQuery, toast, flash,
-    users, userFilter, suspendUser, updateUser, invites, revokeInvite,
+    users, userFilter, setUserStatus, updateUser, invites, revokeInvite,
     usersLoading, usersError, refreshUsers,
     inviteePhone, inviteeFirm, inviteBuyer, inviteSeller, inviteError, sendInvite,
     rows, sideFilter, catFilter, statusFilter, editId, openEdit, closeEdit,
     editPrice, editQuantity, editWeight, editReason, editError, saveEdit, forceExpire, withdrawListing, restoreListing,
     negotiations, negoFilter, selectedNegoId, selectNego,
     negotiationsLoading, negotiationsError, refreshNegotiations,
+    negotiationDetailLoading, negotiationDetailError,
     nudgeMessage, relayPrice, relaySide, nudge, relay,
     trades, liveTrades, tradesLoading, tradesError, refreshTrades, cancelTrade, setTradeBroker,
     exportCsv, exportListingsWorkbook,

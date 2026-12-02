@@ -98,6 +98,7 @@ export function TradesPage() {
 
   useEffect(() => {
     if (!liveMode) return;
+    void refreshTrades();
     let active = true;
     commissionsApi.list()
       .then((rows) => { if (active) setDefaultsCount(rows.filter((row) => row.isSet).length); })
@@ -106,7 +107,7 @@ export function TradesPage() {
       .then((rows) => { if (active) setBrokerOptions(rows); })
       .catch(() => { if (active) setBrokerOptions([]); });
     return () => { active = false; };
-  }, [liveMode]);
+  }, [liveMode, refreshTrades]);
 
   const rows = useMemo<TradeRow[]>(
     () => trades.map((ui, index) => ({ ui, raw: liveTrades[index], index })),
@@ -189,7 +190,7 @@ export function TradesPage() {
       });
       setResult(updated);
       flash('Commission recorded on the trade');
-      await refreshTrades();
+      await refreshTrades(true);
     } catch (e) {
       setFormError(errorText(e, 'Could not set this commission.'));
     } finally {

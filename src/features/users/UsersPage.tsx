@@ -37,7 +37,7 @@ export function UsersPage() {
     users,
     userFilter,
     setUserFilter,
-    suspendUser,
+    setUserStatus,
     updateUser,
     usersLoading,
     usersError,
@@ -60,6 +60,8 @@ export function UsersPage() {
   const [editingUser, setEditingUser] = useState<UserRecord | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   const [userToSuspend, setUserToSuspend] = useState<UserRecord | null>(null);
+  const [statusReason, setStatusReason] = useState("");
+  const [statusSaving, setStatusSaving] = useState(false);
   const [userSearch, setUserSearch] = useState("");
 
   // Live backend: users come from the directory and pending users from invites.
@@ -166,6 +168,21 @@ export function UsersPage() {
 
   const submitInvite = async () => {
     if (await sendInvite()) closeInviteModal();
+  };
+
+  const submitUserStatus = async () => {
+    if (!userToSuspend || statusSaving) return;
+    setStatusSaving(true);
+    const status = userToSuspend.status === "Suspended" ? "active" : "suspended";
+    try {
+      if (await setUserStatus(userToSuspend.id, status, statusReason)) {
+        setUserFilter("all");
+        setUserToSuspend(null);
+        setStatusReason("");
+      }
+    } finally {
+      setStatusSaving(false);
+    }
   };
 
   const saveUserEdit = () => {
@@ -328,16 +345,28 @@ export function UsersPage() {
                         <button
                           className="btn btn-danger"
                           onClick={() => {
-                            if (u.status === "Suspended") suspendUser(u.id);
-                            else setUserToSuspend(u);
+                            setUserToSuspend(u);
+                            setStatusReason("");
                           }}
+                          disabled={u.status === "Pending" || u.backendStatus === "deactivated"}
+                          title={
+                            u.status === "Pending"
+                              ? "Pending invites cannot be changed here."
+                              : u.backendStatus === "deactivated"
+                                ? "Deleted accounts cannot be restored."
+                                : undefined
+                          }
                           style={{
                             height: 28,
                             padding: "0 10px",
                             fontSize: 11.5,
                           }}
                         >
-                          {u.status === "Suspended" ? "Restore" : "Suspend"}
+                          {u.backendStatus === "deactivated"
+                            ? "Deleted"
+                            : u.status === "Suspended"
+                              ? "Restore"
+                              : "Suspend"}
                         </button>
                       </div>
                     </td>
@@ -368,27 +397,47 @@ export function UsersPage() {
 
       {userToSuspend ? (
         <Modal
-          title="Suspend user?"
-          subtitle={`Confirm that you want to suspend ${
+          title={userToSuspend.status === "Suspended" ? "Restore user access?" : "Suspend user?"}
+          subtitle={`Confirm that you want to ${
+            userToSuspend.status === "Suspended" ? "restore access for" : "suspend"
+          } ${
             userToSuspend.firm !== "—"
               ? userToSuspend.firm
               : userToSuspend.owner !== "—"
                 ? userToSuspend.owner
                 : userToSuspend.phone
           }.`}
-          onClose={() => setUserToSuspend(null)}
-          onSave={() => {
-            suspendUser(userToSuspend.id);
+          onClose={() => {
+            if (statusSaving) return;
             setUserToSuspend(null);
+            setStatusReason("");
           }}
-          saveLabel="Suspend user"
+          onSave={() => { void submitUserStatus(); }}
+          saveDisabled={statusSaving || (liveMode && statusReason.trim().length < 3)}
+          saveLabel={statusSaving
+            ? "Saving…"
+            : userToSuspend.status === "Suspended"
+              ? "Restore access"
+              : "Suspend user"}
           saveClassName="btn btn-danger"
         >
-          {!liveMode ? (
-            <div className="text-muted" style={{ fontSize: 13 }}>
-              You can restore this user later.
-            </div>
-          ) : null}
+          <Field label="Reason" required={liveMode}>
+            <textarea
+              className="input"
+              value={statusReason}
+              onChange={(event) => setStatusReason(event.target.value)}
+              maxLength={500}
+              rows={3}
+              autoFocus
+              placeholder="Enter the reason for this access change"
+              required={liveMode}
+            />
+            {liveMode ? (
+              <div className="text-muted" style={{ fontSize: 11 }}>
+                Enter 3–500 characters after trimming spaces.
+              </div>
+            ) : null}
+          </Field>
         </Modal>
       ) : null}
 

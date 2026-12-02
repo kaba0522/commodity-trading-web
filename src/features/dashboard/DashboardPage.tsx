@@ -18,7 +18,8 @@ export function DashboardPage() {
     liveMode,
     rows, listingsLoading, listingsError, refreshListings,
     invites, invitesLoading, invitesError, refreshInvites,
-    negotiations, trades, freightRoutes, freightLoading, freightError, refreshFreight, audit,
+    negotiations, trades, freightRoutes, freightLoading, freightError, refreshFreight,
+    refreshTrades, refreshNegotiations, audit,
   } = useAdmin();
 
   useEffect(() => {
@@ -27,9 +28,11 @@ export function DashboardPage() {
       void refreshListings();
       void refreshInvites();
       void refreshFreight();
+      void refreshTrades();
+      void refreshNegotiations();
     }, 0);
     return () => window.clearTimeout(id);
-  }, [liveMode, refreshListings, refreshInvites, refreshFreight]);
+  }, [liveMode, refreshListings, refreshInvites, refreshFreight, refreshTrades, refreshNegotiations]);
 
   const dataErrors = [listingsError, invitesError, freightError]
     .filter((error): error is string => Boolean(error));

@@ -17,7 +17,7 @@ import { useAuth } from '../../store/AuthContext';
  * Demo mode keeps the local OTP flow with the code shown on-screen.
  */
 export function LoginPage() {
-  const { user, requestOtp, verifyOtp, isLive } = useAuth();
+  const { user, requestOtp, verifyOtp } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const state = location.state as { from?: string; expired?: boolean } | null;
@@ -179,11 +179,6 @@ export function LoginPage() {
                   It expires in 5 minutes.
                 </div>
               ) : null}
-              {isLive ? (
-                <div className="callout-info">
-                  Only invited numbers can sign in. Non-admin roles are blocked from this console.
-                </div>
-              ) : null}
               <button className="btn btn-primary btn-block" onClick={() => void submitCode()} disabled={busy} style={{ minHeight: 44, fontSize: 14 }}>
                 {busy ? 'Verifying…' : 'Sign in'}
               </button>
@@ -199,9 +194,6 @@ export function LoginPage() {
           )}
         </div>
 
-        <p className="text-muted" style={{ fontSize: 11.5, textAlign: 'center', marginTop: 14 }}>
-          New here? An existing admin must invite you from Users &amp; access first.
-        </p>
       </div>
     </div>
   );

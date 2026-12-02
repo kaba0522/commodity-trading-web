@@ -29,6 +29,7 @@ export interface BackendUser {
   firmName: string | null;
   roles: string[];
   status: string;
+  deletedAt?: string | null;
   city: string | null;
   firmNotes?: string | null;
   defaultPaymentTerms?: number | null;
@@ -80,12 +81,31 @@ export interface BackendUserProfilePatch {
   defaultWeightKg?: number;
 }
 
+export type BackendUserStatus = 'active' | 'suspended';
+
+export interface BackendUserStatusResult {
+  id: string;
+  name: string | null;
+  firmName: string | null;
+  phone: string;
+  roles: string[];
+  status: BackendUserStatus;
+  deletedAt: string | null;
+  statusReason: string | null;
+  statusChangedAt: string;
+  statusChangedById: string;
+  closedNegotiations: number;
+}
+
 export const usersApi = {
   /** GET /users — admin picker; only users who have logged in at least once. */
   list: (f: BackendUserPickerFilters = {}) =>
     api.getPage<BackendUser[]>(`/users${buildQuery({
       search: f.search, role: f.role, status: f.status, page: f.page, limit: f.limit,
     })}`),
+  /** PATCH /users/:id/status — admin suspend/reactivate with an audit reason. */
+  setStatus: (id: string, status: BackendUserStatus, reason: string) =>
+      api.patch<BackendUserStatusResult>(`/users/${encodeURIComponent(id)}/status`, { status, reason }),
   /** GET /users/me — the logged-in account's own profile. */
   me: () => api.get<BackendUser>('/users/me'),
   /** PATCH /users/me — self-service profile edit. */
