@@ -79,10 +79,10 @@ export function Sidebar({
     <aside className={`${base} sidebar${collapsed ? ' sidebar-collapsed' : ''}`}>
       <div className="side-brand">
         <div className="side-logo" aria-hidden="true">
-          K
+          D
         </div>
         <div className="side-brand-text">
-          <div className="side-eyebrow">KKPK PLATFORM</div>
+          <div className="side-eyebrow">Directrade</div>
           <div className="side-title">Admin console</div>
         </div>
       </div>

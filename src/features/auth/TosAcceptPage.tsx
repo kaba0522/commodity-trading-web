@@ -35,7 +35,7 @@ export function TosAcceptPage() {
       <div style={{ width: 520, maxWidth: '100%' }}>
         <div style={{ marginBottom: 18, textAlign: 'center' }}>
           <div style={{ fontSize: 11, letterSpacing: '.16em', color: 'var(--color-accent-700)', fontWeight: 700 }}>
-            KKPK PLATFORM
+            Directrade
           </div>
           <h1 style={{ fontSize: 24, margin: '6px 0 4px' }}>Terms of Service &amp; Privacy Policy</h1>
           <p className="text-muted" style={{ fontSize: 13, margin: 0 }}>

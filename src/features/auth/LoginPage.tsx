@@ -92,7 +92,7 @@ export function LoginPage() {
       <div style={{ width: 420, maxWidth: '100%' }}>
         <div style={{ marginBottom: 18, textAlign: 'center' }}>
           <div style={{ fontSize: 11, letterSpacing: '.16em', color: 'var(--color-accent-700)', fontWeight: 700 }}>
-            KKPK PLATFORM
+            Directrade
           </div>
           <h1 style={{ fontSize: 26, margin: '6px 0 4px' }}>Admin console</h1>
           <p className="text-muted" style={{ fontSize: 13, margin: 0 }}>

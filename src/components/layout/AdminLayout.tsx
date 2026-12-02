@@ -89,7 +89,7 @@ export function AdminLayout() {
 
   // Keep the tab title in sync with the active section.
   useEffect(() => {
-    document.title = `${page[0]} · KKPK Admin`;
+    document.title = `${page[0]} · Directrade Admin`;
   }, [page]);
 
   const handlePrimary = () => {
