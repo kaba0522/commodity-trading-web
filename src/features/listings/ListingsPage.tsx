@@ -711,7 +711,7 @@ export function ListingsPage() {
             </Field>
           </div>
           <div className="form-2col">
-            <Field label="Quality">
+            <Field label="Quality (optional)">
               <select
                 className="input"
                 value={createQualityId}
@@ -724,16 +724,16 @@ export function ListingsPage() {
                     : createQualitiesLoading
                       ? 'Loading…'
                       : createQualities.length
-                        ? 'No specific quality (optional)'
+                        ? 'select quality '
                         : 'No qualities available (optional)'}
                 </option>
                 {createQualities.map((quality) => (
                   <option key={quality.id} value={quality.id}>{quality.name}</option>
                 ))}
               </select>
-              <div className="listing-field-note">
+              {/* <div className="listing-field-note">
                 Optional — leave blank if this listing is not tied to a specific quality.
-              </div>
+              </div> */}
             </Field>
             <Field label="Quantity (bags)" required>
               <input className="input" value={createQuantity} onChange={(event) => setCreateQuantity(event.target.value)} inputMode="numeric" />

@@ -899,7 +899,7 @@ export function BulkListingsPage() {
                     ))}
                   </select>
                 </Field>
-                <Field label="Quality">
+                <Field label="Quality (optional)">
                   <select
                     className="input"
                     value={addQualityId}
@@ -910,16 +910,16 @@ export function BulkListingsPage() {
                       {!addCommodityId
                         ? 'Choose a commodity first'
                         : addQualities.length
-                          ? 'No specific quality (optional)'
+                          ? 'select quality'
                           : 'No qualities available (optional)'}
                     </option>
                     {addQualities.map((quality) => (
                       <option key={quality.id} value={quality.id}>{quality.name}</option>
                     ))}
                   </select>
-                  <div className="listing-field-note">
+                  {/* <div className="listing-field-note">
                     Optional — leave blank if this listing is not tied to a specific quality.
-                  </div>
+                  </div> */}
                 </Field>
               </div>
               {addSide === 'SELL' ? (
