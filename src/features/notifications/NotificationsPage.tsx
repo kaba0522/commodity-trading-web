@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { EmptyState, Pagination } from '../../components/common/controls';
+import { SortableHeaderButton, useSortableRows } from '../../components/common/sorting';
 import { ApiError } from '../../services/api';
 import { notificationsApi } from '../../services/backend';
 import type {
@@ -25,6 +26,15 @@ const GRID: React.CSSProperties = {
 
 const TEMPLATES = Object.keys(NOTIFICATION_TEMPLATE_LABELS);
 const STATUSES: BackendNotificationStatus[] = ['queued', 'sent', 'failed'];
+
+type NotificationSortKey =
+  | 'createdAt'
+  | 'user'
+  | 'template'
+  | 'message'
+  | 'status'
+  | 'attempts'
+  | 'error';
 
 function formatDate(value: string): string {
   const date = new Date(value);
@@ -114,6 +124,44 @@ function LiveNotificationsPage() {
     if (next === 'failed') setStatus('');
   };
 
+  const {
+    sortedRows,
+    sortKey,
+    sortDirection,
+    toggleSort,
+  } = useSortableRows<BackendNotification, NotificationSortKey>(
+    rows,
+    'createdAt',
+    (row, key) => {
+      switch (key) {
+        case 'createdAt': return row.createdAt;
+        case 'user': return row.user?.name || row.user?.firmName || row.user?.phone || '';
+        case 'template': return notificationTemplateLabel(row.template);
+        case 'message': return row.text ?? '';
+        case 'status': return notificationStatusLabel(row.status);
+        case 'attempts': return row.attempts;
+        case 'error': return row.lastError ?? '';
+      }
+    },
+  );
+
+  const sortableHeader = (label: string, key: NotificationSortKey) => {
+    const active = sortKey === key;
+    return (
+      <div
+        aria-sort={active ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
+      >
+        <SortableHeaderButton
+          label={label}
+          sortKey={key}
+          activeSortKey={sortKey}
+          direction={sortDirection}
+          onSort={toggleSort}
+        />
+      </div>
+    );
+  };
+
   return (
     <>
       <div className="panel filter-bar">
@@ -185,20 +233,20 @@ function LiveNotificationsPage() {
       <div className="panel">
         <div className="table-scroll">
           <div className="grid-head" style={{ ...GRID, minWidth: 1080 }}>
-            <div>TIME</div>
-            <div>USER / PHONE</div>
-            <div>TEMPLATE</div>
-            <div>MESSAGE</div>
-            <div>STATUS</div>
-            <div>ATTEMPTS</div>
-            <div>ERROR</div>
+            {sortableHeader('TIME', 'createdAt')}
+            {sortableHeader('USER / PHONE', 'user')}
+            {sortableHeader('TEMPLATE', 'template')}
+            {sortableHeader('MESSAGE', 'message')}
+            {sortableHeader('STATUS', 'status')}
+            {sortableHeader('ATTEMPTS', 'attempts')}
+            {sortableHeader('ERROR', 'error')}
           </div>
           {loading ? (
             <div className="text-muted" style={{ padding: '18px 16px', fontSize: 13 }}>
               Loading notifications…
             </div>
           ) : null}
-          {rows.map((row) => (
+          {sortedRows.map((row) => (
             <div key={row.id} className="grid-row" style={{ ...GRID, minWidth: 1080 }}>
               <div
                 className="text-muted"

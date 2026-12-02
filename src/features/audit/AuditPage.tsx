@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { EmptyState, Pagination, usePagination } from '../../components/common/controls';
+import { SortableHeaderButton, useSortableRows } from '../../components/common/sorting';
 import { auditLogsApi } from '../../services/backend';
 import { ApiError } from '../../services/api';
 import { useAdmin } from '../../store/AdminContext';
@@ -17,6 +18,9 @@ const LIVE_GRID: React.CSSProperties = {
 const DEMO_GRID: React.CSSProperties = {
   gridTemplateColumns: '150px minmax(0,.9fr) minmax(0,1.1fr) minmax(0,1.4fr) minmax(0,1.5fr)',
 };
+
+type LiveAuditSortKey = 'createdAt' | 'admin' | 'action' | 'entity' | 'summary';
+type DemoAuditSortKey = 'when' | 'admin' | 'action' | 'entity' | 'summary';
 
 function actionCls(action: string): string {
   if (action.endsWith('_CREATED')) return 'tag-accent';
@@ -207,6 +211,45 @@ function LiveAuditPage({ registerPrimaryAction }: AuditOutletContext) {
     return () => { active = false; };
   }, [actorUserId, action, category, entity, debouncedSearch, page]);
 
+  const {
+    sortedRows: sortedEntries,
+    sortKey,
+    sortDirection,
+    toggleSort,
+  } = useSortableRows<BackendAuditEntry, LiveAuditSortKey>(
+    entries,
+    'createdAt',
+    (entry, key) => {
+      switch (key) {
+        case 'createdAt': return entry.createdAt;
+        case 'admin': return entry.actor?.name || 'Unknown admin';
+        case 'action': return entry.action;
+        case 'entity': return entry.entity;
+        case 'summary': {
+          const summary = auditSummary(entry);
+          return `${summary.before} ${summary.after}`;
+        }
+      }
+    },
+  );
+
+  const sortableHeader = (label: string, key: LiveAuditSortKey) => {
+    const active = sortKey === key;
+    return (
+      <div
+        aria-sort={active ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
+      >
+        <SortableHeaderButton
+          label={label}
+          sortKey={key}
+          activeSortKey={sortKey}
+          direction={sortDirection}
+          onSort={toggleSort}
+        />
+      </div>
+    );
+  };
+
   const resetPage = <T,>(setter: (value: T) => void, value: T) => {
     setter(value);
     setPage(1);
@@ -328,10 +371,14 @@ function LiveAuditPage({ registerPrimaryAction }: AuditOutletContext) {
       <div className="panel">
         <div className="table-scroll">
           <div className="grid-head" style={{ ...LIVE_GRID, minWidth: 1050 }}>
-            <div>WHEN</div><div>ADMIN</div><div>ACTION</div><div>ENTITY</div><div>BEFORE → AFTER</div>
+            {sortableHeader('WHEN', 'createdAt')}
+            {sortableHeader('ADMIN', 'admin')}
+            {sortableHeader('ACTION', 'action')}
+            {sortableHeader('ENTITY', 'entity')}
+            {sortableHeader('BEFORE → AFTER', 'summary')}
           </div>
           {loading ? <div className="text-muted" style={{ padding: '18px 16px', fontSize: 13 }}>Loading audit entries…</div> : null}
-          {entries.map((entry) => (
+          {sortedEntries.map((entry) => (
             <div key={entry.id} className="grid-row" style={{ ...LIVE_GRID, minWidth: 1050 }}>
               <div className="text-muted" style={{ fontVariantNumeric: 'tabular-nums' }}>{formatDate(entry.createdAt)}</div>
               <div style={{ minWidth: 0 }}>
@@ -381,9 +428,45 @@ function DemoAuditPage({ registerPrimaryAction }: AuditOutletContext) {
 
   const admins = useMemo(() => ['All admins', ...Array.from(new Set(audit.map((entry) => entry.admin)))], [audit]);
   const actions = useMemo(() => ['All actions', ...Array.from(new Set(audit.map((entry) => entry.action)))], [audit]);
-  const { page, setPage, totalPages, pageItems } = usePagination(
-    filtered, 10, `${auditAdmin}|${auditAction}|${auditQuery}`,
+  const {
+    sortedRows: sortedEntries,
+    sortKey,
+    sortDirection,
+    toggleSort,
+  } = useSortableRows<(typeof filtered)[number], DemoAuditSortKey>(
+    filtered,
+    'when',
+    (entry, key) => {
+      switch (key) {
+        case 'when': return entry.when;
+        case 'admin': return entry.admin;
+        case 'action': return entry.action;
+        case 'entity': return entry.entity;
+        case 'summary': return `${entry.before} ${entry.after}`;
+      }
+    },
   );
+  const { page, setPage, totalPages, pageItems } = usePagination(
+    sortedEntries, 10,
+    `${auditAdmin}|${auditAction}|${auditQuery}|${sortKey}|${sortDirection}`,
+  );
+
+  const sortableHeader = (label: string, key: DemoAuditSortKey) => {
+    const active = sortKey === key;
+    return (
+      <div
+        aria-sort={active ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
+      >
+        <SortableHeaderButton
+          label={label}
+          sortKey={key}
+          activeSortKey={sortKey}
+          direction={sortDirection}
+          onSort={toggleSort}
+        />
+      </div>
+    );
+  };
 
   const exportAuditLog = useCallback(() => {
     exportCsv('generic', 'audit-log.csv', [
@@ -425,7 +508,11 @@ function DemoAuditPage({ registerPrimaryAction }: AuditOutletContext) {
       <div className="panel">
         <div className="table-scroll">
           <div className="grid-head" style={{ ...DEMO_GRID, minWidth: 860 }}>
-            <div>WHEN</div><div>ADMIN</div><div>ACTION</div><div>ENTITY</div><div>BEFORE → AFTER</div>
+            {sortableHeader('WHEN', 'when')}
+            {sortableHeader('ADMIN', 'admin')}
+            {sortableHeader('ACTION', 'action')}
+            {sortableHeader('ENTITY', 'entity')}
+            {sortableHeader('BEFORE → AFTER', 'summary')}
           </div>
           {pageItems.map((entry, index) => (
             <div key={`${entry.when}-${entry.entity}-${index}`} className="grid-row" style={{ ...DEMO_GRID, minWidth: 860 }}>

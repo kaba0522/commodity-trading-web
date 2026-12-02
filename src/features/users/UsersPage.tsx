@@ -8,6 +8,10 @@ import {
   Pagination,
   usePagination,
 } from "../../components/common/controls";
+import {
+  SortableHeaderButton,
+  useSortableRows,
+} from "../../components/common/sorting";
 import { STATUS_CLS } from "../../data/constants";
 import { useAdmin } from "../../store/AdminContext";
 import type { UserRecord } from "../../types";
@@ -21,10 +25,7 @@ const FILTERS = [
   { key: "Pending", label: "Pending" },
 ];
 
-const GRID: React.CSSProperties = {
-  gridTemplateColumns:
-    "minmax(0,1.5fr) minmax(0,1.3fr) minmax(0,1fr) minmax(0,.9fr) minmax(0,.85fr) minmax(0,.95fr) 118px",
-};
+type UserSortKey = "firm" | "owner" | "phone" | "role" | "status" | "invitedBy";
 
 export function UsersPage() {
   const admin = useAdmin();
@@ -59,6 +60,7 @@ export function UsersPage() {
   const [editingUser, setEditingUser] = useState<UserRecord | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   const [userToSuspend, setUserToSuspend] = useState<UserRecord | null>(null);
+  const [userSearch, setUserSearch] = useState("");
 
   // Live backend: users come from the directory and pending users from invites.
   useEffect(() => {
@@ -91,26 +93,76 @@ export function UsersPage() {
   }, [users, invites]);
 
   const filtered = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const globalQuery = searchQuery.trim().toLowerCase();
+    const localQuery = userSearch.trim().toLowerCase();
     return roster
       .filter((u) => userFilter === "all" || u.status === userFilter)
       .filter(
         (u) =>
-          !q ||
-          u.firm.toLowerCase().includes(q) ||
-          u.phone.replace(/\s/g, "").includes(q.replace(/\s/g, "")) ||
-          u.owner.toLowerCase().includes(q),
+          !globalQuery ||
+          u.firm.toLowerCase().includes(globalQuery) ||
+          u.phone.replace(/\s/g, "").includes(globalQuery.replace(/\s/g, "")) ||
+          u.owner.toLowerCase().includes(globalQuery),
+      )
+      .filter(
+        (u) =>
+          !localQuery ||
+          [
+            u.firm,
+            u.owner,
+            u.phone,
+            u.modes.join(" "),
+            u.status,
+            u.invitedBy,
+          ].some((value) => value.toLowerCase().includes(localQuery)),
       );
-  }, [roster, userFilter, searchQuery]);
+  }, [roster, userFilter, searchQuery, userSearch]);
+
+  const {
+    sortedRows: sortedUsers,
+    sortKey,
+    sortDirection,
+    toggleSort,
+  } = useSortableRows<UserRecord, UserSortKey>(filtered, "firm", (user, key) =>
+    key === "role" ? user.modes.join(", ") : user[key],
+  );
 
   // The roster is fetched whole, so pagination is client-side. The page
-  // resets whenever the filter or search changes.
+  // resets whenever the filter, search, or sort changes.
   const {
     page: currentPage,
     setPage: setUserPage,
     totalPages,
     pageItems: pageRows,
-  } = usePagination(filtered, PAGE_SIZE, `${userFilter}|${searchQuery}`);
+  } = usePagination(
+    sortedUsers,
+    PAGE_SIZE,
+    `${userFilter}|${searchQuery}|${userSearch}|${sortKey}|${sortDirection}`,
+  );
+
+  const sortableHeader = (label: string, key: UserSortKey) => {
+    const active = sortKey === key;
+    return (
+      <th
+        scope="col"
+        aria-sort={
+          active
+            ? sortDirection === "asc"
+              ? "ascending"
+              : "descending"
+            : "none"
+        }
+      >
+        <SortableHeaderButton
+          label={label}
+          sortKey={key}
+          activeSortKey={sortKey}
+          direction={sortDirection}
+          onSort={toggleSort}
+        />
+      </th>
+    );
+  };
 
   const submitInvite = async () => {
     if (await sendInvite()) closeInviteModal();
@@ -124,16 +176,12 @@ export function UsersPage() {
       setEditError("Firm name and owner name are required.");
       return;
     }
-    if (editingUser.modes.length === 0) {
-      setEditError("Select at least one mode.");
-      return;
-    }
     if (
       updateUser(editingUser.id, {
         firm,
         owner,
         modes: editingUser.modes,
-        paymentTerms: editingUser.paymentTerms.trim(),
+        paymentTerms: editingUser.paymentTerms,
       })
     ) {
       setEditingUser(null);
@@ -167,6 +215,15 @@ export function UsersPage() {
               onClick={() => setUserFilter(f.key)}
             />
           ))}
+          <input
+            className="input"
+            type="search"
+            placeholder="Search users"
+            aria-label="Search users"
+            value={userSearch}
+            onChange={(event) => setUserSearch(event.target.value)}
+            style={{ height: 34, width: 220, fontSize: 12.5 }}
+          />
           <span
             className="text-muted"
             style={{ marginLeft: "auto", fontSize: 12 }}
@@ -182,109 +239,119 @@ export function UsersPage() {
         ) : null}
         <div className="panel">
           <div className="table-scroll">
-            <div className="grid-head" style={{ ...GRID, minWidth: 980 }}>
-              <div>FIRM NAME</div>
-              <div>OWNER NAME</div>
-              <div>PHONE</div>
-              <div>ROLE</div>
-              <div>PAYMENT</div>
-              <div>INVITED BY</div>
-              <div />
-            </div>
-            {usersLoading ? (
-              <div
-                className="text-muted"
-                style={{ padding: "18px 16px", fontSize: 13 }}
-              >
-                Loading users…
-              </div>
-            ) : null}
-            {pageRows.map((u) => (
-              <div
-                key={u.id}
-                className="grid-row"
-                style={{ ...GRID, minWidth: 980 }}
-              >
-                <div style={{ minWidth: 0 }}>
-                  <div
-                    style={{
-                      fontWeight: 600,
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 7,
-                      flexWrap: "wrap",
-                    }}
-                  >
-                    <span>{u.firm}</span>
-                    <span
-                      className={`tag ${STATUS_CLS[u.status] ?? "tag-neutral"}`}
-                      style={{ fontSize: 10, padding: "2px 8px" }}
-                    >
-                      {u.status}
-                    </span>
-                  </div>
-                </div>
-                <div style={{ minWidth: 0, fontWeight: 500 }}>{u.owner}</div>
-                <div style={{ fontVariantNumeric: "tabular-nums" }}>
-                  {u.phone}
-                </div>
-                <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
-                  {u.modes.map((m) => (
-                    <span
-                      key={m}
-                      className={`tag ${m === "Seller" ? "tag-accent" : "tag-accent-2"}`}
-                      style={{ fontSize: 10, padding: "2px 8px" }}
-                    >
-                      {m}
-                    </span>
-                  ))}
-                </div>
-                <div
-                  className="text-muted"
-                  style={{ fontVariantNumeric: "tabular-nums" }}
-                >
-                  {u.paymentTerms || "—"}
-                </div>
-                <div className="text-muted">{u.invitedBy}</div>
-                <div
-                  style={{
-                    display: "flex",
-                    gap: 5,
-                    justifyContent: "flex-end",
-                  }}
-                >
-                  <button
-                    className="btn btn-primary"
-                    onClick={() => {
-                      setEditingUser(u);
-                      setEditError(null);
-                    }}
-                    disabled={u.status === "Pending"}
-                    title={
-                      u.status === "Pending"
-                        ? "Pending invites cannot be edited here."
-                        : undefined
-                    }
-                    style={{ height: 28, padding: "0 10px", fontSize: 11.5 }}
-                  >
-                    Edit
-                  </button>
-                  <button
-                    className="btn btn-danger"
-                    onClick={() => {
-                      if (u.status === "Suspended") suspendUser(u.id);
-                      else setUserToSuspend(u);
-                    }}
-                    style={{ height: 28, padding: "0 10px", fontSize: 11.5 }}
-                  >
-                    {u.status === "Suspended" ? "Restore" : "Suspend"}
-                  </button>
-                </div>
-              </div>
-            ))}
-            {filtered.length === 0 && !usersLoading ? (
-              <EmptyState message="No users match these filters." />
-            ) : null}
+            <table className="users-table">
+              <colgroup>
+                <col style={{ width: "18%" }} />
+                <col style={{ width: "16%" }} />
+                <col style={{ width: "13%" }} />
+                <col style={{ width: "12%" }} />
+                <col style={{ width: "12%" }} />
+                <col style={{ width: "13%" }} />
+                <col style={{ width: "16%" }} />
+              </colgroup>
+              <thead>
+                <tr>
+                  {sortableHeader("FIRM NAME", "firm")}
+                  {sortableHeader("OWNER NAME", "owner")}
+                  {sortableHeader("PHONE", "phone")}
+                  {sortableHeader("ROLE", "role")}
+                  {sortableHeader("STATUS", "status")}
+                  {sortableHeader("INVITED BY", "invitedBy")}
+                  <th scope="col" aria-label="Actions" />
+                </tr>
+              </thead>
+              <tbody>
+                {usersLoading ? (
+                  <tr>
+                    <td colSpan={7} className="text-muted">
+                      Loading users…
+                    </td>
+                  </tr>
+                ) : null}
+                {pageRows.map((u) => (
+                  <tr key={u.id}>
+                    <td style={{ fontWeight: 600 }}>{u.firm}</td>
+                    <td style={{ fontWeight: 500 }}>{u.owner}</td>
+                    <td style={{ fontVariantNumeric: "tabular-nums" }}>
+                      {u.phone}
+                    </td>
+                    <td>
+                      <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                        {u.modes.map((m) => (
+                          <span
+                            key={m}
+                            className={`tag ${m === "Seller" ? "tag-accent" : "tag-accent-2"}`}
+                            style={{ fontSize: 10, padding: "2px 8px" }}
+                          >
+                            {m}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
+                    <td>
+                      <span
+                        className={`tag ${STATUS_CLS[u.status] ?? "tag-neutral"}`}
+                        style={{ fontSize: 10, padding: "2px 8px" }}
+                      >
+                        {u.status}
+                      </span>
+                    </td>
+                    <td className="text-muted">{u.invitedBy}</td>
+                    <td>
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: 5,
+                          justifyContent: "flex-end",
+                        }}
+                      >
+                        <button
+                          className="btn btn-primary"
+                          onClick={() => {
+                            setEditingUser(u);
+                            setEditError(null);
+                          }}
+                          disabled={u.status === "Pending"}
+                          title={
+                            u.status === "Pending"
+                              ? "Pending invites cannot be edited here."
+                              : undefined
+                          }
+                          style={{
+                            height: 28,
+                            padding: "0 10px",
+                            fontSize: 11.5,
+                          }}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          className="btn btn-danger"
+                          onClick={() => {
+                            if (u.status === "Suspended") suspendUser(u.id);
+                            else setUserToSuspend(u);
+                          }}
+                          style={{
+                            height: 28,
+                            padding: "0 10px",
+                            fontSize: 11.5,
+                          }}
+                        >
+                          {u.status === "Suspended" ? "Restore" : "Suspend"}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {filtered.length === 0 && !usersLoading ? (
+                  <tr>
+                    <td colSpan={7}>
+                      <EmptyState message="No users match these filters." />
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
           </div>
         </div>
         {totalPages > 1 ? (
@@ -317,11 +384,11 @@ export function UsersPage() {
           saveLabel="Suspend user"
           saveClassName="btn btn-danger"
         >
-          <div className="text-muted" style={{ fontSize: 13 }}>
-            {liveMode
-              ? "This status change applies only in this console and will not be saved to the backend."
-              : "You can restore this user later."}
-          </div>
+          {!liveMode ? (
+            <div className="text-muted" style={{ fontSize: 13 }}>
+              You can restore this user later.
+            </div>
+          ) : null}
         </Modal>
       ) : null}
 
@@ -363,63 +430,27 @@ export function UsersPage() {
             <Field label="Mobile number">
               <input className="input" value={editingUser.phone} disabled />
             </Field>
-            <Field label="Payment terms">
-              <input
-                className="input"
-                value={
-                  editingUser.paymentTerms === "—"
-                    ? ""
-                    : editingUser.paymentTerms
-                }
-                onChange={(event) =>
-                  setEditingUser({
-                    ...editingUser,
-                    paymentTerms: event.target.value,
-                  })
-                }
-                placeholder="e.g. 30 days"
-                maxLength={50}
-              />
-            </Field>
           </div>
-          <Field label="Modes" required>
+          <Field label="Role">
             <div
               role="group"
-              aria-label="Modes"
-              aria-required="true"
+              aria-label="Role"
               style={{ display: "flex", gap: 6 }}
             >
-              {(["Buyer", "Seller"] as const).map((mode) => {
-                const active = editingUser.modes.includes(mode);
-                return (
-                  <button
+              {editingUser.modes.length > 0 ? (
+                editingUser.modes.map((mode) => (
+                  <span
                     key={mode}
-                    type="button"
-                    className={`tag ${active ? (mode === "Seller" ? "tag-accent" : "tag-accent-2") : "tag-neutral"}`}
-                    onClick={() =>
-                      setEditingUser({
-                        ...editingUser,
-                        modes: active
-                          ? editingUser.modes.filter((item) => item !== mode)
-                          : [...editingUser.modes, mode],
-                      })
-                    }
-                    aria-pressed={active}
-                    style={{ cursor: "pointer", border: 0, font: "inherit" }}
+                    className={`tag ${mode === "Seller" ? "tag-accent" : "tag-accent-2"}`}
                   >
                     {mode}
-                  </button>
-                );
-              })}
+                  </span>
+                ))
+              ) : (
+                <span className="text-muted">—</span>
+              )}
             </div>
           </Field>
-          {liveMode ? (
-            <div className="text-muted" role="note" style={{ fontSize: 12 }}>
-              The backend does not currently support editing user profiles.
-              Changes will apply only in this console and will be lost on
-              reload.
-            </div>
-          ) : null}
           {editError ? (
             <div className="field-error" role="alert">
               {editError}
@@ -482,10 +513,10 @@ export function UsersPage() {
               required
             />
           </Field>
-          <Field label="Modes" required>
+          <Field label="Role" required>
             <div
               role="group"
-              aria-label="Modes"
+              aria-label="Role"
               aria-required="true"
               style={{ display: "flex", gap: 6 }}
             >

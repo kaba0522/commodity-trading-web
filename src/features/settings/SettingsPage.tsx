@@ -306,6 +306,34 @@ export function SettingsPage() {
         </section>
       ) : null}
 
+      {/* — payment terms defaults — */}
+      <section className="panel settings-card" aria-labelledby="settings-terms-title">
+        <div className="settings-card-head">
+          <span className="settings-card-icon"><SettingsIcon name="card" /></span>
+          <div style={{ minWidth: 0 }}>
+            <div className="settings-card-title" id="settings-terms-title">Payment terms defaults</div>
+            <p className="settings-card-sub">Default text shown on every listing.</p>
+          </div>
+        </div>
+        <div className="settings-card-body">
+          <Field label="Default text shown on every listing">
+            <input
+              className="input"
+              value={defaultPaymentTerms}
+              onChange={(e) => setDefaultPaymentTerms(e.target.value)}
+              style={{ minHeight: 40 }}
+            />
+          </Field>
+          <p className="settings-hint">
+            Sellers can override this per listing. Saved in this browser only — not synced to the backend.
+          </p>
+        </div>
+        <div className="settings-card-foot">
+          <span className="settings-foot-note">Browser only</span>
+          <button className="btn btn-primary" onClick={savePaymentTerms}>Save payment terms</button>
+        </div>
+      </section>
+
       {/* — negotiation settings (live only) — */}
       {liveMode ? (
         <section className="panel settings-card settings-card-wide" aria-labelledby="settings-negotiation-title">
@@ -398,34 +426,6 @@ export function SettingsPage() {
           </div>
         </section>
       ) : null}
-
-      {/* — payment terms defaults — */}
-      <section className="panel settings-card" aria-labelledby="settings-terms-title">
-        <div className="settings-card-head">
-          <span className="settings-card-icon"><SettingsIcon name="card" /></span>
-          <div style={{ minWidth: 0 }}>
-            <div className="settings-card-title" id="settings-terms-title">Payment terms defaults</div>
-            <p className="settings-card-sub">Default text shown on every listing.</p>
-          </div>
-        </div>
-        <div className="settings-card-body">
-          <Field label="Default text shown on every listing">
-            <input
-              className="input"
-              value={defaultPaymentTerms}
-              onChange={(e) => setDefaultPaymentTerms(e.target.value)}
-              style={{ minHeight: 40 }}
-            />
-          </Field>
-          <p className="settings-hint">
-            Sellers can override this per listing. Saved in this browser only — not synced to the backend.
-          </p>
-        </div>
-        <div className="settings-card-foot">
-          <span className="settings-foot-note">Browser only</span>
-          <button className="btn btn-primary" onClick={savePaymentTerms}>Save payment terms</button>
-        </div>
-      </section>
 
       {/* — terms & privacy versions (live only) — */}
       {liveMode ? (

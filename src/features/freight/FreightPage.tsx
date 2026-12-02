@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { EmptyState, ConfirmDialog, Field, Modal, Pagination } from '../../components/common/controls';
+import { SortableHeaderButton, useSortableRows } from '../../components/common/sorting';
 import { ApiError } from '../../services/api';
 import { freightApi } from '../../services/backend';
 import { FREIGHT_PAGE_SIZE, useAdmin } from '../../store/AdminContext';
@@ -9,6 +10,8 @@ const GRID: React.CSSProperties = {
   gridTemplateColumns:
     'minmax(0,1fr) minmax(0,1.2fr) minmax(0,.9fr) minmax(0,.9fr) minmax(0,.9fr) 150px',
 };
+
+type FreightSortKey = 'origin' | 'dest' | 'price' | 'capacity' | 'status';
 
 export function FreightPage() {
   const admin = useAdmin();
@@ -96,12 +99,27 @@ export function FreightPage() {
     );
   }, [freightRoutes, freightSearch, freightStatusFilter, searchQuery, liveMode]);
 
+  const {
+    sortedRows: sortedRoutes,
+    sortKey,
+    sortDirection,
+    toggleSort,
+  } = useSortableRows<(typeof view)[number], FreightSortKey>(
+    view,
+    'origin',
+    (route, key) => {
+      if (key === 'price') return route.low;
+      if (key === 'capacity') return route.capacity;
+      return route[key];
+    },
+  );
+
   const totalPages = liveMode
     ? Math.max(1, freightTotalPages)
     : Math.max(1, Math.ceil(view.length / FREIGHT_PAGE_SIZE));
   const visibleRoutes = liveMode
-    ? view
-    : view.slice((freightPage - 1) * FREIGHT_PAGE_SIZE, freightPage * FREIGHT_PAGE_SIZE);
+    ? sortedRoutes
+    : sortedRoutes.slice((freightPage - 1) * FREIGHT_PAGE_SIZE, freightPage * FREIGHT_PAGE_SIZE);
 
   useEffect(() => {
     if (freightPage < 1 || freightPage > totalPages) setFreightPage(totalPages);
@@ -111,6 +129,23 @@ export function FreightPage() {
 
   const confirmRemove = (id: number, label: string) => {
     setRemoveTarget({ id, label });
+  };
+
+  const sortableHeader = (label: string, key: FreightSortKey) => {
+    const active = sortKey === key;
+    return (
+      <div
+        aria-sort={active ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
+      >
+        <SortableHeaderButton
+          label={label}
+          sortKey={key}
+          activeSortKey={sortKey}
+          direction={sortDirection}
+          onSort={toggleSort}
+        />
+      </div>
+    );
   };
 
   return (
@@ -177,7 +212,12 @@ export function FreightPage() {
       <div className="panel">
         <div className="table-scroll">
           <div className="grid-head" style={{ ...GRID, minWidth: 840 }}>
-            <div>ORIGIN</div><div>DESTINATION</div><div>PRICE / QUINTAL</div><div>CAPACITY</div><div>STATUS</div><div />
+          {sortableHeader('ORIGIN', 'origin')}
+          {sortableHeader('DESTINATION', 'dest')}
+          {sortableHeader('PRICE / QUINTAL', 'price')}
+          {sortableHeader('CAPACITY', 'capacity')}
+          {sortableHeader('STATUS', 'status')}
+          <div />
           </div>
           {visibleRoutes.map((r) => (
             <div key={r.id} className="grid-row" style={{ ...GRID, minWidth: 840 }}>

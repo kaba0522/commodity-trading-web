@@ -8,6 +8,7 @@ import {
   Pagination,
   usePagination,
 } from '../../components/common/controls';
+import { SortableHeaderButton, useSortableRows } from '../../components/common/sorting';
 import { ApiError } from '../../services/api';
 import {
   brokersApi,
@@ -38,6 +39,18 @@ interface TradeRow {
   raw: BackendTrade | undefined;
   index: number;
 }
+
+type TradeSortKey =
+  | 'code'
+  | 'item'
+  | 'seller'
+  | 'buyer'
+  | 'bags'
+  | 'price'
+  | 'value'
+  | 'status'
+  | 'commission'
+  | 'broker';
 
 interface TradesOutletContext {
   registerPrimaryAction: (action: (() => void) | null) => void;
@@ -107,10 +120,38 @@ export function TradesPage() {
       [ui.code, ui.item, ui.seller, ui.buyer, ui.broker].some((value) => value.toLowerCase().includes(q)));
   }, [rows, searchQuery]);
 
+  const {
+    sortedRows: sortedTrades,
+    sortKey,
+    sortDirection,
+    toggleSort,
+  } = useSortableRows<TradeRow, TradeSortKey>(
+    filtered,
+    'code',
+    (row, key) => {
+      switch (key) {
+        case 'code': return row.ui.code;
+        case 'item': return row.ui.item;
+        case 'seller': return row.ui.seller;
+        case 'buyer': return row.ui.buyer;
+        case 'bags': return row.ui.bags;
+        case 'price': return row.ui.price;
+        case 'value': return row.ui.price * row.ui.bags;
+        case 'status': return row.raw?.status ?? 'confirmed';
+        case 'commission': return row.raw?.commissionStatus ?? '—';
+        case 'broker': return row.ui.broker;
+      }
+    },
+  );
+
   const tradeValue = (t: Trade) => t.price * t.bags;
   const {
     page, setPage, totalPages, pageItems,
-  } = usePagination(filtered, 10, searchQuery);
+  } = usePagination(
+    sortedTrades,
+    10,
+    `${searchQuery}|${sortKey}|${sortDirection}`,
+  );
   const totalValue = filtered.reduce((sum, row) => sum + tradeValue(row.ui), 0);
   const viaBroker = filtered.filter((row) => row.ui.broker !== 'Self').length;
   const pendingCommission = filtered.filter(
@@ -193,6 +234,23 @@ export function TradesPage() {
     ]);
   };
 
+  const sortableHeader = (label: string, key: TradeSortKey) => {
+    const active = sortKey === key;
+    return (
+      <div
+        aria-sort={active ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
+      >
+        <SortableHeaderButton
+          label={label}
+          sortKey={key}
+          activeSortKey={sortKey}
+          direction={sortDirection}
+          onSort={toggleSort}
+        />
+      </div>
+    );
+  };
+
   useEffect(() => {
     registerSecondaryAction(handleExport);
     return () => registerSecondaryAction(null);
@@ -218,8 +276,17 @@ export function TradesPage() {
       <div className="panel">
         <div className="table-scroll">
           <div className="grid-head" style={{ ...GRID, minWidth: 1240 }}>
-            <div>TRADE</div><div>ITEM</div><div>SELLER</div><div>BUYER</div><div>BAGS</div>
-            <div>PRICE</div><div>VALUE</div><div>STATUS</div><div>COMMISSION</div><div>BROKER</div><div>ACTION</div>
+            {sortableHeader('TRADE', 'code')}
+            {sortableHeader('ITEM', 'item')}
+            {sortableHeader('SELLER', 'seller')}
+            {sortableHeader('BUYER', 'buyer')}
+            {sortableHeader('BAGS', 'bags')}
+            {sortableHeader('PRICE', 'price')}
+            {sortableHeader('VALUE', 'value')}
+            {sortableHeader('STATUS', 'status')}
+            {sortableHeader('COMMISSION', 'commission')}
+            {sortableHeader('BROKER', 'broker')}
+            <div>ACTION</div>
           </div>
           {pageItems.map((row) => {
             const { ui, raw } = row;

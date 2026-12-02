@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ConfirmDialog, EmptyState, Field, FilterTag, Modal, Pagination } from '../../components/common/controls';
+import { SortableHeaderButton, useSortableRows } from '../../components/common/sorting';
 import { STATUS_CLS } from '../../data/constants';
 import type { ListingRow } from '../../types';
 import { ApiError } from '../../services/api';
@@ -24,6 +25,17 @@ const GRID: React.CSSProperties = {
   gridTemplateColumns:
     '64px minmax(0,1.4fr) minmax(0,1.4fr) minmax(0,1.2fr) minmax(72px,.7fr) minmax(0,.8fr) minmax(105px,.7fr) minmax(100px,.9fr) minmax(0,1fr) 215px',
 };
+
+type ListingSortKey =
+  | 'side'
+  | 'firm'
+  | 'category'
+  | 'item'
+  | 'bags'
+  | 'quality'
+  | 'weight'
+  | 'price'
+  | 'status';
 
 async function loadAllPages<T>(
   loadPage: (page: number) => Promise<{ data: T[]; meta?: { totalPages?: number } }>,
@@ -248,6 +260,42 @@ export function ListingsPage() {
     );
   }, [rows, sideFilter, catFilter, statusFilter, searchQuery, commodityFilter, liveMode]);
 
+  const {
+    sortedRows,
+    sortKey,
+    sortDirection,
+    toggleSort,
+  } = useSortableRows<ListingRow, ListingSortKey>(filtered, 'side', (row, key) => {
+    switch (key) {
+      case 'side': return row.side;
+      case 'firm': return row.firm;
+      case 'category': return row.category;
+      case 'item': return row.item;
+      case 'bags': return row.quantityBags;
+      case 'quality': return row.quality;
+      case 'weight': return row.weight;
+      case 'price': return row.price;
+      case 'status': return `${row.status} ${row.validUntil}`;
+    }
+  });
+
+  const sortableHeader = (label: string, key: ListingSortKey) => {
+    const active = sortKey === key;
+    return (
+      <div
+        aria-sort={active ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
+      >
+        <SortableHeaderButton
+          label={label}
+          sortKey={key}
+          activeSortKey={sortKey}
+          direction={sortDirection}
+          onSort={toggleSort}
+        />
+      </div>
+    );
+  };
+
   const editRow = rows.find((r) => r.id === editId) ?? null;
   const selectedOwner = ownerOptions.find((owner) => owner.id === ownerUserId) ?? null;
 
@@ -413,9 +461,18 @@ export function ListingsPage() {
       <div className="panel">
         <div className="table-scroll">
           <div className="grid-head" style={{ ...GRID, minWidth: 1200 }}>
-            <div>SIDE</div><div>FIRM</div><div>CATEGORY</div><div>COMMODITY</div><div>BAGS</div><div>QUALITY</div><div>WEIGHT PER BAG</div><div>PRICE</div><div>STATUS · VALID</div><div style={{ justifySelf: 'end' }}>ACTION</div>
+            {sortableHeader('SIDE', 'side')}
+            {sortableHeader('FIRM', 'firm')}
+            {sortableHeader('CATEGORY', 'category')}
+            {sortableHeader('COMMODITY', 'item')}
+            {sortableHeader('BAGS', 'bags')}
+            {sortableHeader('QUALITY', 'quality')}
+            {sortableHeader('WEIGHT PER BAG', 'weight')}
+            {sortableHeader('PRICE', 'price')}
+            {sortableHeader('STATUS · VALID', 'status')}
+            <div style={{ justifySelf: 'end' }}>ACTION</div>
           </div>
-          {filtered.map((r) => (
+          {sortedRows.map((r) => (
             <div key={r.id} className="grid-row" style={{ ...GRID, minWidth: 1200 }}>
               <div>
                 <span className={`tag ${r.side === 'SELL' ? 'tag-accent' : 'tag-accent-2'}`} style={{ fontSize: 10, padding: '2px 8px' }}>{r.side}</span>
