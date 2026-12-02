@@ -347,6 +347,7 @@ export function BulkListingsPage() {
   const [addPaymentTerms, setAddPaymentTerms] = useState('');
   const [addNotes, setAddNotes] = useState('');
   const [addError, setAddError] = useState<string | null>(null);
+  const [addQualityMissing, setAddQualityMissing] = useState(false);
   const [addSuccess, setAddSuccess] = useState<string | null>(null);
   const [addSaving, setAddSaving] = useState(false);
 
@@ -372,6 +373,7 @@ export function BulkListingsPage() {
     setAddPaymentTerms('');
     setAddNotes('');
     setAddError(null);
+    setAddQualityMissing(false);
     setAddSuccess(null);
   };
 
@@ -383,11 +385,13 @@ export function BulkListingsPage() {
     setAddQualityId('');
     setAddSellerQuality('');
     setAddError(null);
+    setAddQualityMissing(false);
     setAddSuccess(null);
   };
 
   const submitAdd = async () => {
     setAddError(null);
+    setAddQualityMissing(false);
     setAddSuccess(null);
     if (!addOwnerId) {
       setAddError('Choose an active seller or buyer to own this listing.');
@@ -395,6 +399,11 @@ export function BulkListingsPage() {
     }
     if (!addCategoryId || !addCommodityId) {
       setAddError('Choose a category and commodity.');
+      return;
+    }
+    if (addSide === 'SELL' && !addQualityId && !addSellerQuality.trim()) {
+      setAddQualityMissing(true);
+      setAddError('Select a quality or enter a seller quality — at least one is required.');
       return;
     }
     const quantity = Number(addQuantity.trim());
@@ -899,12 +908,17 @@ export function BulkListingsPage() {
                     ))}
                   </select>
                 </Field>
-                <Field label="Quality (optional)">
+                <Field label="Quality" required={addSide === 'SELL' && addQualityMissing}>
                   <select
-                    className="input"
+                    className={`input${addSide === 'SELL' && addQualityMissing ? ' input-error' : ''}`}
                     value={addQualityId}
                     disabled={!addCommodityId}
-                    onChange={(event) => setAddQualityId(event.target.value)}
+                    aria-invalid={addSide === 'SELL' && addQualityMissing ? true : undefined}
+                    onChange={(event) => {
+                      setAddQualityId(event.target.value);
+                      if (event.target.value) setAddQualityMissing(false);
+                      setAddError(null);
+                    }}
                   >
                     <option value="">
                       {!addCommodityId
@@ -923,16 +937,21 @@ export function BulkListingsPage() {
                 </Field>
               </div>
               {addSide === 'SELL' ? (
-                <Field label="Seller quality / brand">
+                <Field label="Brand name" required={addQualityMissing}>
                   <input
-                    className="input"
-                    placeholder="Your own Brand / Quality Name"
+                    className={`input${addQualityMissing ? ' input-error' : ''}`}
+                    placeholder="Brand name"
                     maxLength={100}
                     value={addSellerQuality}
-                    onChange={(event) => setAddSellerQuality(event.target.value)}
+                    aria-invalid={addQualityMissing ? true : undefined}
+                    onChange={(event) => {
+                      setAddSellerQuality(event.target.value);
+                      if (event.target.value.trim()) setAddQualityMissing(false);
+                      setAddError(null);
+                    }}
                   />
-                  <div className="listing-field-note">
-                    Optional free-text name for your stock (max 100 characters). Use it when the quality list doesn’t match your brand.
+                  <div className={addQualityMissing ? 'listing-required-note' : 'listing-field-note'}>
+                    Select a quality or enter a brand name — one is required.
                   </div>
                 </Field>
               ) : null}
@@ -986,7 +1005,7 @@ export function BulkListingsPage() {
                         value={addPaymentTerms}
                         onChange={(event) => setAddPaymentTerms(event.target.value)}
                         inputMode="numeric"
-                        placeholder="Blank = use the seller's profile default"
+                        placeholder="Blank =  seller's  default"
                       />
                     </Field>
                   </div>

@@ -145,6 +145,8 @@ img { display: block; max-width: 100%; }
 .input:focus-visible { border-color: var(--color-accent); outline-offset: 0; }
 textarea.input { min-height: 90px; resize: vertical; border-radius: var(--radius-md); }
 .field-error { font-size: 11.5px; color: #d64545; margin-top: 4px; }
+.input-error { border-color: #d64545 !important; background: color-mix(in srgb, #d64545 5%, var(--color-surface)); }
+.input-error { border-color: #d64545 !important; background: color-mix(in srgb, #d64545 5%, var(--color-surface)); }
 
 /* — tags — */
 .tag {
@@ -288,6 +290,8 @@ textarea.input { min-height: 90px; resize: vertical; border-radius: var(--radius
 .listing-section-sub { margin: 2px 0 0; font-size: 11.5px; line-height: 1.4; color: var(--color-neutral-600); }
 .listing-section-body { display: flex; flex-direction: column; gap: 12px; padding: 14px; }
 .listing-field-note { margin-top: 5px; font-size: 11px; line-height: 1.4; color: var(--color-neutral-600); }
+.listing-required-note { margin-top: 5px; font-size: 11.5px; line-height: 1.4; color: #d64545; font-weight: 600; }
+.listing-required-note { margin-top: 5px; font-size: 11.5px; line-height: 1.4; color: #d64545; font-weight: 600; }
 .listing-inline-note {
   padding: 8px 10px; border: 1px solid var(--color-accent-2-300); border-radius: 8px;
   background: var(--color-accent-2-100); color: var(--color-accent-2-900);

@@ -81,6 +81,7 @@ export function ListingsPage() {
   const [ownersLoading, setOwnersLoading] = useState(false);
   const [ownerError, setOwnerError] = useState<string | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [createQualityMissing, setCreateQualityMissing] = useState(false);
   const [createSaving, setCreateSaving] = useState(false);
   const [actionTarget, setActionTarget] = useState<{ kind: 'withdraw' | 'expire'; row: ListingRow } | null>(null);
   const [restoreTarget, setRestoreTarget] = useState<ListingRow | null>(null);
@@ -302,10 +303,12 @@ export function ListingsPage() {
   const closeCreate = () => {
     setCreateOpen(false);
     setCreateError(null);
+    setCreateQualityMissing(false);
     setCreateSellerQuality('');
   };
 
   const submitCreate = async () => {
+    setCreateQualityMissing(false);
     const quantity = Number(createQuantity.trim());
     if (!ownerUserId) {
       setCreateError('Choose an active seller or buyer to own this listing.');
@@ -313,6 +316,11 @@ export function ListingsPage() {
     }
     if (!createCategoryId || !createCommodityId) {
       setCreateError('Choose a category and commodity.');
+      return;
+    }
+    if (createSide === 'SELL' && !createQualityId && !createSellerQuality.trim()) {
+      setCreateQualityMissing(true);
+      setCreateError('Select a quality or enter a seller quality — at least one is required.');
       return;
     }
     if (!Number.isInteger(quantity) || quantity <= 0) {
@@ -618,6 +626,8 @@ export function ListingsPage() {
                 setOwnerOptions([]);
                 setOwnerPage(1);
                 setOwnerError(null);
+                setCreateQualityMissing(false);
+                setCreateError(null);
               }}
             >
               <option value="SELL">SELL · seller offers stock</option>
@@ -711,12 +721,17 @@ export function ListingsPage() {
             </Field>
           </div>
           <div className="form-2col">
-            <Field label="Quality (optional)">
+            <Field label="Quality" required={createSide === 'SELL' && createQualityMissing}>
               <select
-                className="input"
+                className={`input${createSide === 'SELL' && createQualityMissing ? ' input-error' : ''}`}
                 value={createQualityId}
                 disabled={createQualitiesLoading || !createCommodityId}
-                onChange={(event) => setCreateQualityId(event.target.value)}
+                aria-invalid={createSide === 'SELL' && createQualityMissing ? true : undefined}
+                onChange={(event) => {
+                  setCreateQualityId(event.target.value);
+                  if (event.target.value) setCreateQualityMissing(false);
+                  setCreateError(null);
+                }}
               >
                 <option value="">
                   {!createCommodityId
@@ -740,16 +755,21 @@ export function ListingsPage() {
             </Field>
           </div>
           {createSide === 'SELL' ? (
-            <Field label="Seller quality / brand">
+            <Field label="Brand name" required={createQualityMissing}>
               <input
-                className="input"
-                placeholder="Your own Brand / Quality Name"
+                className={`input${createQualityMissing ? ' input-error' : ''}`}
+                placeholder="Brand name"
                 maxLength={100}
                 value={createSellerQuality}
-                onChange={(event) => setCreateSellerQuality(event.target.value)}
+                aria-invalid={createQualityMissing ? true : undefined}
+                onChange={(event) => {
+                  setCreateSellerQuality(event.target.value);
+                  if (event.target.value.trim()) setCreateQualityMissing(false);
+                  setCreateError(null);
+                }}
               />
-              <div className="listing-field-note">
-                Optional free-text name for your stock (max 100 characters). Use it when the quality list doesn’t match your brand.
+              <div className={createQualityMissing ? 'listing-required-note' : 'listing-field-note'}>
+                Select a quality or enter a brand name — one is required.
               </div>
             </Field>
           ) : null}

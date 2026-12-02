@@ -4,6 +4,7 @@ import {
   ConfirmDialog,
   EmptyState,
   Field,
+  FilterTag,
   Modal,
   Pagination,
   usePagination,
@@ -12,7 +13,6 @@ import { SortableHeaderButton, useSortableRows } from '../../components/common/s
 import { ApiError } from '../../services/api';
 import {
   brokersApi,
-  commissionsApi,
   tradesApi,
   type BackendBrokerOption,
   type BackendCommissionType,
@@ -79,7 +79,6 @@ export function TradesPage() {
     exportCsv, searchQuery, liveMode, flash,
   } = useAdmin();
   const { registerPrimaryAction, registerSecondaryAction } = useOutletContext<TradesOutletContext>();
-  const [defaultsCount, setDefaultsCount] = useState<number | null>(null);
   const [brokerOptions, setBrokerOptions] = useState<BackendBrokerOption[]>([]);
   const [tradeId, setTradeId] = useState('');
   const [type, setType] = useState<BackendCommissionType>('per_bag');
@@ -90,6 +89,10 @@ export function TradesPage() {
   const [rowActionId, setRowActionId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<TradeRow | null>(null);
   const [result, setResult] = useState<BackendTradeCommissionResult | null>(null);
+  const [tradeSearch, setTradeSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'confirmed' | 'cancelled'>('all');
+  const [commissionFilter, setCommissionFilter] = useState<'all' | 'set' | 'pending'>('all');
+  const [brokerFilter, setBrokerFilter] = useState('all');
 
   useEffect(() => {
     registerPrimaryAction(() => setCommissionModalOpen(true));
@@ -100,9 +103,6 @@ export function TradesPage() {
     if (!liveMode) return;
     void refreshTrades();
     let active = true;
-    commissionsApi.list()
-      .then((rows) => { if (active) setDefaultsCount(rows.filter((row) => row.isSet).length); })
-      .catch(() => { if (active) setDefaultsCount(null); });
     brokersApi.options()
       .then((rows) => { if (active) setBrokerOptions(rows); })
       .catch(() => { if (active) setBrokerOptions([]); });
@@ -115,11 +115,27 @@ export function TradesPage() {
   );
 
   const filtered = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter(({ ui }) =>
-      [ui.code, ui.item, ui.seller, ui.buyer, ui.broker].some((value) => value.toLowerCase().includes(q)));
-  }, [rows, searchQuery]);
+    const globalQuery = searchQuery.trim().toLowerCase();
+    const localQuery = tradeSearch.trim().toLowerCase();
+    return rows.filter(({ ui, raw }) => {
+      const status = raw?.status ?? 'confirmed';
+      const commissionStatus = raw?.commissionStatus ?? '—';
+      const isPendingCommission = commissionStatus === 'not_set'
+        || commissionStatus === 'broker_pending';
+
+      if (statusFilter !== 'all' && status !== statusFilter) return false;
+      if (commissionFilter === 'set' && commissionStatus !== 'set') return false;
+      if (commissionFilter === 'pending' && !isPendingCommission) return false;
+      if (brokerFilter === 'self' && ui.broker !== 'Self') return false;
+      if (brokerFilter === 'broker' && ui.broker === 'Self') return false;
+      if (brokerFilter !== 'all' && brokerFilter !== 'self' && brokerFilter !== 'broker'
+        && ui.broker !== brokerFilter) return false;
+      const searchable = [ui.code, ui.item, ui.seller, ui.buyer, ui.broker, status, commissionStatus];
+      if (globalQuery && !searchable.some((value) => value.toLowerCase().includes(globalQuery))) return false;
+      if (localQuery && !searchable.some((value) => value.toLowerCase().includes(localQuery))) return false;
+      return true;
+    });
+  }, [rows, searchQuery, tradeSearch, statusFilter, commissionFilter, brokerFilter]);
 
   const {
     sortedRows: sortedTrades,
@@ -151,7 +167,7 @@ export function TradesPage() {
   } = usePagination(
     sortedTrades,
     10,
-    `${searchQuery}|${sortKey}|${sortDirection}`,
+    `${searchQuery}|${tradeSearch}|${statusFilter}|${commissionFilter}|${brokerFilter}|${sortKey}|${sortDirection}`,
   );
   const totalValue = filtered.reduce((sum, row) => sum + tradeValue(row.ui), 0);
   const viaBroker = filtered.filter((row) => row.ui.broker !== 'Self').length;
@@ -161,11 +177,26 @@ export function TradesPage() {
   ).length;
   const cancelled = filtered.filter((row) => row.raw?.status === 'cancelled').length;
   const firms = new Set(filtered.flatMap((row) => [row.ui.seller, row.ui.buyer])).size;
+  const brokerEarnings = filtered.reduce(
+    (totals, row) => {
+      const amount = row.raw?.commissionAmount;
+      if (amount == null || row.raw?.isSelf) return totals;
+      const broker = row.ui.broker;
+      totals.set(broker, (totals.get(broker) ?? 0) + amount);
+      return totals;
+    },
+    new Map<string, number>(),
+  );
+  const totalBrokerEarnings = [...brokerEarnings.values()].reduce((sum, amount) => sum + amount, 0);
+  const topBroker = [...brokerEarnings.entries()].sort((a, b) => b[1] - a[1])[0];
+  const brokerNames = [...new Set(rows.map((row) => row.ui.broker))]
+    .filter((name) => name !== 'Self')
+    .sort((a, b) => a.localeCompare(b));
 
   const summary = [
     { label: 'Trades closed', value: String(filtered.length), meta: filtered.length ? `${viaBroker} through a broker, ${filtered.length - viaBroker} direct` : 'no trades recorded', hot: false },
     { label: 'Value traded', value: lakhs(totalValue), meta: filtered.length ? `across ${firms} firms` : '—', hot: false },
-    { label: 'Category defaults', value: defaultsCount == null ? '—' : String(defaultsCount), meta: 'commissions configured by category', hot: false },
+    { label: 'Broker earnings', value: lakhs(totalBrokerEarnings), meta: topBroker ? `top broker: ${topBroker[0]} · ${inr(topBroker[1])}` : 'no recorded commission amounts', hot: false },
     { label: 'Commission pending', value: String(pendingCommission), meta: `${cancelled} cancelled trade${cancelled === 1 ? '' : 's'}`, hot: true },
   ];
 
@@ -227,10 +258,11 @@ export function TradesPage() {
 
   const handleExport = () => {
     exportCsv('trades', 'trades.csv', [
-      ['Trade', 'Item', 'Seller', 'Buyer', 'Bags', 'Price', 'Broker', 'Status', 'Commission'],
+      ['Trade', 'Item', 'Seller', 'Buyer', 'Bags', 'Price', 'Broker', 'Status', 'Commission', 'Broker Earnings'],
       ...filtered.map(({ ui, raw }) => [
         ui.code, ui.item, ui.seller, ui.buyer, String(ui.bags), String(ui.price), ui.broker,
         raw?.status ?? 'confirmed', raw?.commissionStatus ?? '—',
+        raw?.commissionAmount == null ? '' : String(raw.commissionAmount),
       ]),
     ]);
   };
@@ -272,6 +304,51 @@ export function TradesPage() {
             <div style={{ fontSize: 11.5, color: 'var(--color-neutral-600)', marginTop: 3 }}>{b.meta}</div>
           </div>
         ))}
+      </div>
+
+      <div className="panel filter-bar">
+        <input
+          className="input"
+          type="search"
+          placeholder="Search trades"
+          aria-label="Search trades"
+          value={tradeSearch}
+          onChange={(event) => setTradeSearch(event.target.value)}
+          style={{ height: 34, width: 220, fontSize: 12.5 }}
+        />
+        <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+          <FilterTag active={statusFilter === 'all'} label="All statuses" onClick={() => setStatusFilter('all')} />
+          <FilterTag active={statusFilter === 'confirmed'} label="Confirmed" onClick={() => setStatusFilter('confirmed')} />
+          <FilterTag active={statusFilter === 'cancelled'} label="Cancelled" onClick={() => setStatusFilter('cancelled')} />
+        </div>
+        <select
+          className="input"
+          value={commissionFilter}
+          onChange={(event) => setCommissionFilter(event.target.value as 'all' | 'set' | 'pending')}
+          style={{ height: 34, width: 170, fontSize: 12.5 }}
+          aria-label="Filter by commission status"
+        >
+          <option value="all">All commissions</option>
+          <option value="set">Commission set</option>
+          <option value="pending">Commission pending</option>
+        </select>
+        <select
+          className="input"
+          value={brokerFilter}
+          onChange={(event) => setBrokerFilter(event.target.value)}
+          style={{ height: 34, width: 180, fontSize: 12.5 }}
+          aria-label="Filter by broker"
+        >
+          <option value="all">All brokers</option>
+          <option value="broker">Any broker</option>
+          <option value="self">Self / direct</option>
+          {brokerNames.map((name) => (
+            <option key={name} value={name}>{name}</option>
+          ))}
+        </select>
+        <div className="text-muted" style={{ marginLeft: 'auto', fontSize: 12 }}>
+          {filtered.length} of {rows.length} trades
+        </div>
       </div>
 
       <div className="panel">
@@ -326,6 +403,11 @@ export function TradesPage() {
                   >
                     {raw?.commissionStatus === 'not_set' ? 'not_set' : raw?.commissionStatus ?? '—'}
                   </button>
+                  {raw?.commissionAmount != null ? (
+                    <div style={{ fontSize: 10.5, color: 'var(--color-neutral-600)', marginTop: 3 }}>
+                      Earned {inr(raw.commissionAmount)}
+                    </div>
+                  ) : null}
                 </div>
                 <div>
                   <select
@@ -362,7 +444,7 @@ export function TradesPage() {
           {tradesLoading ? <div className="text-muted" style={{ padding: 18 }}>Loading trades…</div> : null}
           {tradesError ? <div className="field-error" style={{ padding: 18 }}>{tradesError}</div> : null}
           {!tradesLoading && !tradesError && filtered.length === 0 ? (
-            <EmptyState message="No trades yet — confirmed trades from the backend appear here." />
+            <EmptyState message={rows.length ? 'No trades match these filters.' : 'No trades yet — confirmed trades from the backend appear here.'} />
           ) : null}
         </div>
         {totalPages > 1 ? (
