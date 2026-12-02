@@ -70,8 +70,6 @@ interface AdminState {
   revokeInvite: (id: number) => void;
   inviteePhone: string;
   setInviteePhone: (v: string) => void;
-  inviteeFirm: string;
-  setInviteeFirm: (v: string) => void;
   inviteBuyer: boolean;
   toggleInviteBuyer: () => void;
   inviteSeller: boolean;
@@ -578,7 +576,6 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [userFilter, setUserFilter] = useState('all');
   const [invites, setInvites] = useState<Invite[]>([]);
   const [inviteePhone, setInviteePhone] = useState('');
-  const [inviteeFirm, setInviteeFirm] = useState('');
   const [inviteBuyer, setInviteBuyer] = useState(true);
   const [inviteSeller, setInviteSeller] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
@@ -1342,24 +1339,17 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       setInviteError('Enter a valid 10-digit mobile number.');
       return false;
     }
-    if (!inviteeFirm.trim()) {
-      setInviteError('Enter the firm name.');
-      return false;
-    }
     if (!inviteBuyer && !inviteSeller) {
       setInviteError('Pick at least one mode (Buyer or Seller).');
       return false;
     }
     setInviteError(null);
     if (liveMode) {
-      // The form requires a firm name, although the invite endpoint stores
-      // only the phone and role hint.
       const roleHint = !inviteBuyer && inviteSeller ? 'seller' : 'buyer';
       try {
         await invitesApi.send(toE164Indian(digits), roleHint);
         await refreshInvites();
         setInviteePhone('');
-        setInviteeFirm('');
         flash('Invite sent — they can sign in with OTP straight away');
         return true;
       } catch (e) {
@@ -1373,21 +1363,20 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     setInvites((prev) => [
       {
         id: Math.max(0, ...prev.map((i) => i.id)) + 1,
-        firm: inviteeFirm.trim(),
+        firm: '',
         phone: `+91 ${digits}`,
         meta: `+91 ${digits} · sent just now by Kunj Bihari`,
       },
       ...prev,
     ]);
     logAudit({
-      admin: 'Kunj Bihari', action: 'Invite sent', entity: inviteeFirm.trim(),
+      admin: 'Kunj Bihari', action: 'Invite sent', entity: `+91 ${digits}`,
       before: '—', after: `+91 ${digits} · ${modes.join(', ')}`,
     });
     setInviteePhone('');
-    setInviteeFirm('');
     flash('Invite sent — they can sign in with OTP straight away');
     return true;
-  }, [inviteePhone, inviteeFirm, inviteBuyer, inviteSeller, flash, logAudit, liveMode, refreshInvites]);
+  }, [inviteePhone, inviteBuyer, inviteSeller, flash, logAudit, liveMode, refreshInvites]);
 
   const openEdit = useCallback((id: number) => {
     const r = rows.find((x) => x.id === id);
@@ -2211,7 +2200,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     users, userFilter, setUserFilter, setUserStatus, updateUser,
     usersLoading, usersError, refreshUsers,
     invites, revokeInvite,
-    inviteePhone, setInviteePhone, inviteeFirm, setInviteeFirm,
+    inviteePhone, setInviteePhone,
     inviteBuyer, toggleInviteBuyer: () => {
       setInviteBuyer(true);
       setInviteSeller(false);
@@ -2273,7 +2262,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     searchQuery, toast, flash,
     users, userFilter, setUserStatus, updateUser, invites, revokeInvite,
     usersLoading, usersError, refreshUsers,
-    inviteePhone, inviteeFirm, inviteBuyer, inviteSeller, inviteError, sendInvite,
+    inviteePhone, inviteBuyer, inviteSeller, inviteError, sendInvite,
     rows, sideFilter, catFilter, statusFilter, editId, openEdit, closeEdit,
     editPrice, editQuantity, editWeight, editReason, editError, saveEdit, forceExpire, withdrawListing, restoreListing,
     negotiations, negoFilter, selectedNegoId, selectNego,

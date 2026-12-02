@@ -46,8 +46,6 @@ export function UsersPage() {
     refreshInvites,
     inviteePhone,
     setInviteePhone,
-    inviteeFirm,
-    setInviteeFirm,
     inviteBuyer,
     toggleInviteBuyer,
     inviteSeller,
@@ -82,7 +80,7 @@ export function UsersPage() {
       return {
         id: -(index + 1),
         firm: invite.firm || "—",
-        owner: "Invite pending",
+        owner: "—",
         phone: invite.phone || "—",
         modes: role ? [role] : [],
         status: "Pending",
@@ -552,15 +550,6 @@ export function UsersPage() {
                 required
               />
             </div>
-          </Field>
-          <Field label="Firm name" required>
-            <input
-              className="input"
-              placeholder="Firm name"
-              value={inviteeFirm}
-              onChange={(event) => setInviteeFirm(event.target.value)}
-              required
-            />
           </Field>
           <Field label="Role" required>
             <div
