@@ -14,7 +14,7 @@ import {
   type BackendCommodity,
 } from '../../services/backend';
 import { useAdmin } from '../../store/AdminContext';
-import type { Broker, BrokerLoginStatus } from '../../types';
+import type { Broker } from '../../types';
 import {
   COMMISSION_TYPE_LABEL,
   commissionLabel,
@@ -35,12 +35,12 @@ async function fetchAllPages<TItem>(
   return rows;
 }
 
-const LOGIN_STATUS_LABEL: Record<BrokerLoginStatus, string> = {
-  logged_in: 'Logged in',
-  invite_pending: 'Invite pending',
-  inactive: 'Inactive',
-  no_invite: 'No invite',
-};
+// const LOGIN_STATUS_LABEL: Record<BrokerLoginStatus, string> = {
+//   logged_in: 'Logged in',
+//   invite_pending: 'Invite pending',
+//   inactive: 'Inactive',
+//   no_invite: 'No invite',
+// };
 
 function formatPhone(phone: string): string {
   // +91XXXXXXXXXX → +91 XXXXX XXXXX
@@ -348,9 +348,9 @@ export function BrokersPage() {
                   <span className="text-muted" style={{ display: 'block', fontSize: 11.5, marginTop: 2 }}>
                     {formatPhone(b.phone)}
                   </span>
-                  <span className="text-muted" style={{ display: 'block', fontSize: 11, marginTop: 2 }}>
+                  {/* <span className="text-muted" style={{ display: 'block', fontSize: 11, marginTop: 2 }}>
                     {LOGIN_STATUS_LABEL[b.loginStatus] ?? b.loginStatus}
-                  </span>
+                  </span> */}
                 </span>
                 <span className={`tag ${b.active ? 'tag-accent' : 'tag-neutral'}`} style={{ fontSize: 10, padding: '2px 8px' }}>
                   {b.active ? 'Active' : 'Inactive'}
@@ -389,9 +389,15 @@ export function BrokersPage() {
                 <div>
                   <h2 style={{ fontSize: 18, marginBottom: 3 }}>{selectedBroker.name}</h2>
                   <div className="text-muted" style={{ fontSize: 13 }}>{formatPhone(selectedBroker.phone)}</div>
-                  <div className="text-muted" style={{ fontSize: 11.5, marginTop: 3 }}>
-                    {LOGIN_STATUS_LABEL[selectedBroker.loginStatus] ?? selectedBroker.loginStatus}
-                  </div>
+                  {brokerDetail && brokerDetail.id === selectedBroker.id ? (
+                    <div className="text-muted" style={{ fontSize: 11.5, marginTop: 3 }}>
+                      Total trades: {brokerDetail.tradeCount ?? 0}
+                    </div>
+                  ) : brokerDetailLoading ? (
+                    <div className="text-muted" style={{ fontSize: 11.5, marginTop: 3 }}>
+                      Loading trades…
+                    </div>
+                  ) : null}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <span className={`tag ${selectedBroker.active ? 'tag-accent' : 'tag-neutral'}`}>
@@ -434,11 +440,6 @@ export function BrokersPage() {
               {brokerDetailError ? <div className="field-error" role="alert">{brokerDetailError}</div> : null}
               {commoditiesError ? <div className="field-error" role="alert">{commoditiesError}</div> : null}
               {brokerDetailLoading ? <div className="text-muted" style={{ fontSize: 12 }}>Loading broker details…</div> : null}
-              {brokerDetail && !brokerDetailLoading ? (
-                <div className="text-muted" style={{ fontSize: 12, marginBottom: 14 }}>
-                  Trades attributed: {brokerDetail.tradeCount ?? 0}
-                </div>
-              ) : null}
               <div style={{ borderTop: '1px solid var(--color-neutral-200)', paddingTop: 14 }}>
                 <div style={{ fontWeight: 600, fontSize: 12, marginBottom: 10 }}>Set a rate</div>
                 <div className="commission-rate-form">
