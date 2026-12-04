@@ -33,7 +33,7 @@ type ListingSortKey =
   | 'item'
   | 'bags'
   | 'quality'
-  | 'weight'
+  | 'brand'
   | 'price'
   | 'status';
 
@@ -52,6 +52,7 @@ async function loadAllPages<T>(
 
 export function ListingsPage() {
   const admin = useAdmin();
+  const [listingSearch, setListingSearch] = useState('');
   const [commodityFilter, setCommodityFilter] = useState('');
   const [commodityOptions, setCommodityOptions] = useState<BackendCommodity[]>([]);
   const [commoditiesLoading, setCommoditiesLoading] = useState(false);
@@ -245,23 +246,30 @@ export function ListingsPage() {
   // Any filter or search change starts a new result set at page 1.
   useEffect(() => {
     setListingPage(1);
-  }, [sideFilter, catFilter, statusFilter, searchQuery, commodityFilter, setListingPage]);
+  }, [sideFilter, catFilter, statusFilter, searchQuery, listingSearch, commodityFilter, setListingPage]);
 
   // Reset to page 1 immediately on filter clicks for instant feedback.
   const resetPage = () => setListingPage(1);
   const demoCommodities = useMemo(() => [...new Set(rows.map((row) => row.item))].sort(), [rows]);
 
   const filtered = useMemo(() => {
+    const matchesText = (r: ListingRow, query: string) => {
+      if (!query) return true;
+      const haystack = `${r.firm} ${r.subEntity} ${r.item} ${r.category} ${r.quality} ${r.brand}`.toLowerCase();
+      return haystack.includes(query);
+    };
     const q = searchQuery.trim().toLowerCase();
+    const localQ = listingSearch.trim().toLowerCase();
     return rows.filter(
       (r) =>
         (sideFilter === 'all' || r.side === sideFilter) &&
         (catFilter === 'All categories' || r.category === catFilter) &&
         (statusFilter === 'All statuses' || r.status === statusFilter) &&
         (liveMode || !commodityFilter || r.item === commodityFilter) &&
-        (!q || r.firm.toLowerCase().includes(q) || r.item.toLowerCase().includes(q) || r.category.toLowerCase().includes(q)),
+        matchesText(r, q) &&
+        matchesText(r, localQ),
     );
-  }, [rows, sideFilter, catFilter, statusFilter, searchQuery, commodityFilter, liveMode]);
+  }, [rows, sideFilter, catFilter, statusFilter, searchQuery, listingSearch, commodityFilter, liveMode]);
 
   const {
     sortedRows,
@@ -276,7 +284,7 @@ export function ListingsPage() {
       case 'item': return row.item;
       case 'bags': return row.quantityBags;
       case 'quality': return row.quality;
-      case 'weight': return row.weight;
+      case 'brand': return row.brand;
       case 'price': return row.price;
       case 'status': return `${row.status} ${row.validUntil}`;
     }
@@ -460,10 +468,19 @@ export function ListingsPage() {
             ))}
         </select>
         <select className="input" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); resetPage(); }} style={{ height: 34, width: 170, fontSize: 12.5 }}>
-          {['All statuses', 'Active', 'Price expired', 'Traded', 'Withdrawn', 'N/A'].map((c) => (
+          {['All statuses', 'Active', 'Price expired', 'Traded', 'Unlisted', 'N/A'].map((c) => (
             <option key={c} value={c}>{c}</option>
           ))}
         </select>
+        <input
+          className="input"
+          type="search"
+          value={listingSearch}
+          onChange={(e) => { setListingSearch(e.target.value); resetPage(); }}
+          placeholder="Search firm, commodity, brand…"
+          aria-label="Search listings"
+          style={{ height: 34, width: 240, fontSize: 12.5 }}
+        />
         <div className="text-muted" style={{ marginLeft: 'auto', fontSize: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
           {/* {liveMode ? (
             // <button className="btn btn-primary" onClick={openCreate} style={{ height: 34, padding: '0 14px', fontSize: 12.5 }}>
@@ -488,7 +505,7 @@ export function ListingsPage() {
             {sortableHeader('COMMODITY', 'item')}
             {sortableHeader('BAGS', 'bags')}
             {sortableHeader('QUALITY', 'quality')}
-            {sortableHeader('WEIGHT PER BAG', 'weight')}
+            {sortableHeader('BRAND', 'brand')}
             {sortableHeader('PRICE', 'price')}
             {sortableHeader('STATUS · VALID', 'status')}
             <div style={{ justifySelf: 'end' }}>ACTION</div>
@@ -506,7 +523,7 @@ export function ListingsPage() {
               <div style={{ fontWeight: 600 }}>{r.item}</div>
               <div className="text-muted">{r.quantityBags == null ? '—' : r.quantityBags.toLocaleString('en-IN')}</div>
               <div className="text-muted">{r.quality}</div>
-              <div className="text-muted">{r.weight}</div>
+              <div className="text-muted">{r.brand}</div>
               <div style={r.price == null
                 ? { fontWeight: 600, color: '#d64545' }
                 : { fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}
@@ -519,11 +536,11 @@ export function ListingsPage() {
               </div>
               <div style={{ display: 'flex', gap: 5, justifyContent: 'flex-end' }}>
                 <button className="btn btn-primary" onClick={() => openEdit(r.id)} style={{ height: 28, padding: '0 9px', fontSize: 11.5 }}>Edit</button>
-                {r.status === 'Withdrawn' ? (
+                {r.status === 'Unlisted' ? (
                   <button
                     className="btn btn-primary"
                     onClick={() => openRestore(r)}
-                    title="Restore this withdrawn listing."
+                    title="Restore this unlisted listing."
                     style={{ height: 28, padding: '0 9px', fontSize: 11.5 }}
                   >
                     Restore
@@ -540,7 +557,7 @@ export function ListingsPage() {
                     }
                     style={{ height: 28, padding: '0 9px', fontSize: 11.5 }}
                   >
-                    Withdraw
+                    Unlist
                   </button>
                 )}
                 <button
@@ -884,14 +901,14 @@ export function ListingsPage() {
       ) : null}
       {actionTarget ? (
         <ConfirmDialog
-          title={actionTarget.kind === 'withdraw' ? 'Withdraw this listing?' : 'Expire this price?'}
+          title={actionTarget.kind === 'withdraw' ? 'Unlist this listing?' : 'Expire this price?'}
           message={
             actionTarget.kind === 'withdraw'
-              ? 'The listing will be marked Withdrawn and stop appearing in matches. This cannot be undone.'
+              ? 'The listing will be marked Unlisted and stop appearing in matches. This cannot be undone.'
               : 'The price will expire immediately. The owner must publish a new price before the listing can be matched again.'
           }
           detail={`${actionTarget.row.firm} · ${actionTarget.row.item}`}
-          confirmLabel={actionTarget.kind === 'withdraw' ? 'Withdraw listing' : 'Expire price'}
+          confirmLabel={actionTarget.kind === 'withdraw' ? 'Unlist listing' : 'Expire price'}
           onClose={() => setActionTarget(null)}
           onConfirm={() => {
             if (actionTarget.kind === 'withdraw') withdrawListing(actionTarget.row.id);

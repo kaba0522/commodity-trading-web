@@ -44,7 +44,7 @@ export const STATUS_CLS: Record<string, string> = {
   Active: 'tag-accent',
   Traded: 'tag-accent-2',
   'Price expired': 'tag-neutral',
-  Withdrawn: 'tag-neutral',
+  Unlisted: 'tag-neutral',
   Pending: 'tag-accent-2',
   Suspended: 'tag-neutral',
   'N/A': 'tag-neutral',

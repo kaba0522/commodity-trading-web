@@ -68,7 +68,7 @@ function formatAuditValue(value: unknown, field: string): string {
       price_expired: 'Price expired',
       pending: 'Pending',
       traded: 'Traded',
-      withdrawn: 'Withdrawn',
+      withdrawn: 'Unlisted',
     };
     if (typeof value === 'string') return statusLabels[value] ?? value;
   }

@@ -336,7 +336,7 @@ const BACKEND_STATUS_LABEL: Record<BackendListingStatus, ListingRow['status']> =
   active: 'Active',
   price_expired: 'Price expired',
   na: 'N/A',
-  withdrawn: 'Withdrawn',
+  withdrawn: 'Unlisted',
   traded: 'Traded',
 };
 
@@ -344,7 +344,7 @@ const UI_STATUS_PARAM: Record<string, string> = {
   Active: 'active',
   'Price expired': 'price_expired',
   Traded: 'traded',
-  Withdrawn: 'withdrawn',
+  Unlisted: 'withdrawn',
   'N/A': 'na',
 };
 
@@ -360,6 +360,7 @@ function mapBackendListing(b: BackendListing, index: number, categoryName: (id: 
     item: b.itemName,
     quality: b.quality ?? '—',
     category: categoryName(b.categoryId),
+    brand: b.sellerQuality ?? '—',
     weight: b.weightKg != null ? `${b.weightKg}KG` : '—',
     quantityBags: b.quantityBags,
     price: b.price,
@@ -1532,7 +1533,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       const target = rows.find((r) => r.id === id);
       if (
         !target?.backendId ||
-        target.status === 'Withdrawn' ||
+        target.status === 'Unlisted' ||
         target.status === 'Traded' ||
         target.status === 'N/A'
       ) {
@@ -1545,11 +1546,11 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
           await listingsApi.withdraw(backendId);
           await refreshListings();
           setRows((prev) => prev.map((row) => (row.backendId === backendId
-            ? { ...row, status: 'Withdrawn' as const, validUntil: 'withdrawn by admin' }
+            ? { ...row, status: 'Unlisted' as const, validUntil: 'unlisted by admin' }
             : row)));
-          flash('Listing withdrawn');
+          flash('Listing unlisted');
         } catch (e) {
-          flash(liveErr(e, 'Could not withdraw listing.'));
+          flash(liveErr(e, 'Could not unlist listing.'));
         }
       })();
       return;
@@ -1558,14 +1559,14 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       const target = prev.find((r) => r.id === id);
       if (target) {
         logAudit({
-          admin: 'Kunj Bihari', action: 'Withdraw listing',
+          admin: 'Kunj Bihari', action: 'Unlist listing',
           entity: `${target.side === 'BUY' ? 'Requirement' : 'Listing'} · ${target.item}`,
-          before: target.status, after: 'Withdrawn',
+          before: target.status, after: 'Unlisted',
         });
       }
-      return prev.map((r) => (r.id === id ? { ...r, status: 'Withdrawn' as const, validUntil: 'withdrawn by admin' } : r));
+      return prev.map((r) => (r.id === id ? { ...r, status: 'Unlisted' as const, validUntil: 'unlisted by admin' } : r));
     });
-    flash('Listing withdrawn');
+    flash('Listing unlisted');
   }, [flash, logAudit, liveMode, rows, refreshListings]);
 
   const restoreListing = useCallback((id: number, price?: number | null) => {
@@ -1575,7 +1576,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     }
     if (liveMode) {
       const target = rows.find((r) => r.id === id);
-      if (!target?.backendId || target.status !== 'Withdrawn') {
+      if (!target?.backendId || target.status !== 'Unlisted') {
         flash('This row is stale — reload the list.');
         return;
       }

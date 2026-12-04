@@ -57,10 +57,11 @@ export interface ListingRow {
   item: string;
   quality: string;
   category: string;
+  brand: string;
   weight: string;
   quantityBags?: number | null;
   price: number | null;
-  status: 'Active' | 'Traded' | 'Price expired' | 'Withdrawn' | 'N/A';
+  status: 'Active' | 'Traded' | 'Price expired' | 'Unlisted' | 'N/A';
   validUntil: string;
   /** Backend UUID when loaded live (listings API). Local rows omit it. */
   backendId?: string;
