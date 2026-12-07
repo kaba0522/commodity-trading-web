@@ -614,7 +614,7 @@ export function ListingsPage() {
                   <input className="input" value={editQuantity} onChange={(e) => setEditQuantity(e.target.value)} inputMode="numeric" />
                 </Field>
               </div>
-              <Field label="Weight per bag (whole kg)">
+              <Field label="Weight per bag (kg)">
                 <input className="input" value={editWeight} onChange={(e) => setEditWeight(e.target.value)} />
               </Field>
             </>

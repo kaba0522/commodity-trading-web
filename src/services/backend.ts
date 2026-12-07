@@ -245,7 +245,11 @@ interface ListingCreateBase {
 }
 
 export type ListingCreateBody =
-  | (ListingCreateBase & { side: 'BUY' })
+  | (ListingCreateBase & {
+  side: 'BUY';
+  weightKg?: number | null;
+  paymentTerms?: number | null;
+})
   | (ListingCreateBase & {
   side: 'SELL';
   /** Seller's own free-text brand — NOT the admin quality dropdown. */

@@ -347,6 +347,9 @@ export function BulkListingsPage() {
   const [addSellerQuality, setAddSellerQuality] = useState('');
   const [addQuantity, setAddQuantity] = useState('');
   const [addWeight, setAddWeight] = useState('');
+  const [addMoisture, setAddMoisture] = useState('');
+  const [addColor, setAddColor] = useState('');
+  const [addSize, setAddSize] = useState('');
   const [addPrice, setAddPrice] = useState('');
   const [addPaymentTerms, setAddPaymentTerms] = useState('');
   const [addNotes, setAddNotes] = useState('');
@@ -380,6 +383,9 @@ export function BulkListingsPage() {
     setAddSellerQuality('');
     setAddQuantity('');
     setAddWeight('');
+    setAddMoisture('');
+    setAddColor('');
+    setAddSize('');
     setAddPrice('');
     setAddPaymentTerms('');
     setAddNotes('');
@@ -439,7 +445,24 @@ export function BulkListingsPage() {
 
     let body: ListingCreateBody;
     if (addSide === 'BUY') {
-      body = { ...base, side: 'BUY' };
+      const buyBody: Extract<ListingCreateBody, { side: 'BUY' }> = { ...base, side: 'BUY' };
+      if (addWeight.trim()) {
+        const weight = Number(addWeight.trim());
+        if (!Number.isInteger(weight) || weight <= 0) {
+          setAddError('Weight per bag must be a positive whole number of kilograms.');
+          return;
+        }
+        buyBody.weightKg = weight;
+      }
+      if (addPaymentTerms.trim()) {
+        const terms = Number(addPaymentTerms.trim());
+        if (!Number.isInteger(terms) || terms < 0) {
+          setAddError('Payment terms must be a whole number of days (0 means immediate payment).');
+          return;
+        }
+        buyBody.paymentTerms = terms;
+      }
+      body = buyBody;
     } else {
       const sellBody: Extract<ListingCreateBody, { side: 'SELL' }> = { ...base, side: 'SELL' };
       if (addWeight.trim()) {
@@ -450,6 +473,9 @@ export function BulkListingsPage() {
         }
         sellBody.weightKg = weight;
       }
+      if (addMoisture.trim()) sellBody.moisture = addMoisture.trim();
+      if (addColor.trim()) sellBody.color = addColor.trim();
+      if (addSize.trim()) sellBody.size = addSize.trim();
       if (addPrice.trim()) {
         const price = Number(addPrice.trim());
         if (!Number.isFinite(price) || price < 0) {
@@ -483,6 +509,9 @@ export function BulkListingsPage() {
       setAddQuantity('');
       setAddSellerQuality('');
       setAddWeight('');
+      setAddMoisture('');
+      setAddColor('');
+      setAddSize('');
       setAddPrice('');
       setAddPaymentTerms('');
       setAddNotes('');
@@ -966,7 +995,7 @@ export function BulkListingsPage() {
                 <Field label="Brand name">
                   <input
                     className={`input${addQualityMissing || (addValidationAttempted && !addQualityId && !addSellerQuality.trim()) ? ' input-error' : ''}`}
-                    placeholder="Brand name"
+                    placeholder="Your own Brand / Quality Name"
                     maxLength={100}
                     value={addSellerQuality}
                     aria-invalid={addQualityMissing || (addValidationAttempted && !addQualityId && !addSellerQuality.trim()) ? true : undefined}
@@ -997,25 +1026,45 @@ export function BulkListingsPage() {
                     placeholder="e.g. 500"
                   />
                 </Field>
-                {addSide === 'SELL' ? (
-                  <Field label="Weight per bag (kg)">
-                    <input
-                      className="input"
-                      value={addWeight}
-                      onChange={(event) => setAddWeight(event.target.value)}
-                      inputMode="numeric"
-                      placeholder="Optional"
-                    />
-                  </Field>
-                ) : (
-                  <div className="listing-inline-note listing-inline-note-soft">
-                    Buy requirements do not need a weight per bag.
-                  </div>
-                )}
+                <Field label="Weight per bag (kg)">
+                  <input
+                    className="input"
+                    value={addWeight}
+                    onChange={(event) => setAddWeight(event.target.value)}
+                    inputMode="numeric"
+                    placeholder="Optional"
+                  />
+                </Field>
               </div>
 
               {addSide === 'SELL' ? (
                 <>
+                  <Field label="Moisture">
+                    <input
+                      className="input"
+                      value={addMoisture}
+                      onChange={(event) => setAddMoisture(event.target.value)}
+                      placeholder="e.g. 12%"
+                    />
+                  </Field>
+                  <div className="form-2col">
+                    <Field label="Color">
+                      <input
+                        className="input"
+                        value={addColor}
+                        onChange={(event) => setAddColor(event.target.value)}
+                        placeholder="e.g. Pila"
+                      />
+                    </Field>
+                    <Field label="Size">
+                      <input
+                        className="input"
+                        value={addSize}
+                        onChange={(event) => setAddSize(event.target.value)}
+                        placeholder="Optional"
+                      />
+                    </Field>
+                  </div>
                   <div className="form-2col">
                     <Field label="Price (₹)">
                       <input
@@ -1031,12 +1080,15 @@ export function BulkListingsPage() {
                         className="input"
                         value={addPaymentTerms}
                         onChange={(event) => setAddPaymentTerms(event.target.value)}
+                        type="number"
                         inputMode="numeric"
+                        min="0"
+                        step="1"
                         placeholder="Blank =  seller's  default"
                       />
                     </Field>
                   </div>
-                  <Field label="Notes">
+                  <Field label="Notes (optional)">
                     <input
                       className="input"
                       value={addNotes}
@@ -1045,7 +1097,20 @@ export function BulkListingsPage() {
                     />
                   </Field>
                 </>
-              ) : null}
+              ) : (
+                <Field label="Payment terms (days)">
+                  <input
+                    className="input"
+                    value={addPaymentTerms}
+                    onChange={(event) => setAddPaymentTerms(event.target.value)}
+                    type="number"
+                    inputMode="numeric"
+                    min="0"
+                    step="1"
+                    placeholder="Optional"
+                  />
+                </Field>
+              )}
             </FormSection>
 
             {addSuccess ? (
