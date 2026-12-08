@@ -1,6 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { TONE_COLOR } from '../../data/constants';
+import { ApiError } from '../../services/api';
+import { auditLogsApi, type BackendAuditEntry } from '../../services/backend';
+import { useAuth } from '../../store/AuthContext';
 import { useAdmin } from '../../store/AdminContext';
 import { inr } from '../../utils/format';
 
@@ -14,6 +17,7 @@ interface QueueEntry {
 }
 
 export function DashboardPage() {
+  const { user } = useAuth();
   const {
     liveMode,
     rows, listingsLoading, listingsError, refreshListings,
@@ -21,6 +25,9 @@ export function DashboardPage() {
     negotiations, trades, freightRoutes, freightLoading, freightError, refreshFreight,
     refreshTrades, refreshNegotiations, audit,
   } = useAdmin();
+  const [liveAudit, setLiveAudit] = useState<BackendAuditEntry[]>([]);
+  const [liveAuditLoading, setLiveAuditLoading] = useState(false);
+  const [liveAuditError, setLiveAuditError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!liveMode) return;
@@ -34,17 +41,57 @@ export function DashboardPage() {
     return () => window.clearTimeout(id);
   }, [liveMode, refreshListings, refreshInvites, refreshFreight, refreshTrades, refreshNegotiations]);
 
+  useEffect(() => {
+    if (!liveMode || !user?.id) {
+      setLiveAudit([]);
+      setLiveAuditLoading(false);
+      setLiveAuditError(null);
+      return;
+    }
+
+    let active = true;
+    setLiveAuditLoading(true);
+    setLiveAuditError(null);
+    void auditLogsApi.list({ actorUserId: user.id, page: 1, limit: 8 })
+      .then(({ data }) => {
+        if (active) setLiveAudit(data);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setLiveAudit([]);
+          setLiveAuditError(error instanceof ApiError ? error.message : 'Could not load session activity.');
+        }
+      })
+      .finally(() => {
+        if (active) setLiveAuditLoading(false);
+      });
+
+    return () => { active = false; };
+  }, [liveMode, user?.id]);
+
   const dataErrors = [listingsError, invitesError, freightError]
     .filter((error): error is string => Boolean(error));
   const live = negotiations
     .filter((n) => n.state !== 'Completed')
     .sort((a, b) => Date.parse(b.createdAt ?? '') - Date.parse(a.createdAt ?? ''));
-  const latestLive = live.slice(0, 10);
+  const latestLive = live.slice(0, 8);
   const sellActive = rows.filter((r) => r.side === 'SELL' && r.status === 'Active');
   const buyActive = rows.filter((r) => r.side === 'BUY' && r.status === 'Active');
   const noPrice = rows.filter((r) => r.price == null && r.status === 'Active');
   const urgentNego = live.filter((n) => n.urgent);
   const pendingFreight = freightRoutes.filter((r) => r.status === 'Pending review');
+  const sessionActivity = liveMode
+    ? liveAudit.map((entry) => ({
+      when: Number.isNaN(Date.parse(entry.createdAt))
+        ? entry.createdAt
+        : new Date(entry.createdAt).toLocaleString('en-IN', {
+          day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit',
+        }),
+      admin: entry.actor?.name || 'Unknown admin',
+      action: entry.action,
+      entity: `${entry.entity} · ${entry.entityId}`,
+    }))
+    : audit.slice(0, 8);
 
   const metrics = [
     { label: 'Live sell listings', value: String(sellActive.length), delta: listingsLoading ? 'Loading…' : `${rows.length} rows loaded` },
@@ -165,9 +212,9 @@ export function DashboardPage() {
 
         <div className="panel">
           <div style={{ padding: '13px 18px', borderBottom: '1px solid var(--color-neutral-200)', fontWeight: 700, fontSize: 15 }}>
-            Session activity
+            {liveMode ? 'Recent admin activity' : 'Session activity'}
           </div>
-          {audit.slice(0, 8).map((a, i) => (
+          {sessionActivity.map((a, i) => (
             <div key={`${a.when}-${a.entity}-${i}`} style={{ padding: '10px 18px', borderBottom: '1px solid var(--color-neutral-200)', display: 'flex', gap: 12 }}>
               <div className="text-muted" style={{ fontSize: 11.5, width: 110, flex: 'none', fontVariantNumeric: 'tabular-nums' }}>{a.when}</div>
               <div style={{ fontSize: 12.5, lineHeight: 1.45 }}>
@@ -175,10 +222,18 @@ export function DashboardPage() {
               </div>
             </div>
           ))}
-          {audit.length === 0 ? (
+          {liveAuditError ? (
+            <div className="field-error" role="alert" style={{ margin: 12 }}>{liveAuditError}</div>
+          ) : null}
+          {sessionActivity.length === 0 && !liveAuditLoading && !liveAuditError ? (
             <div className="text-muted" style={{ padding: '18px', fontSize: 13 }}>
-              No admin actions this session yet. Actions you take are recorded here and on the Audit log page.
+              {liveMode
+                ? 'No admin actions found for this account yet. Actions you take are recorded here and on the Audit log page.'
+                : 'No admin actions this session yet. Actions you take are recorded here and on the Audit log page.'}
             </div>
+          ) : null}
+          {liveAuditLoading ? (
+            <div className="text-muted" style={{ padding: '18px', fontSize: 13 }}>Loading session activity…</div>
           ) : null}
         </div>
       </div>

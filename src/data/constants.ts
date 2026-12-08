@@ -24,7 +24,7 @@ export const NAV: NavItem[] = [
 ];
 
 export const PAGES: Record<string, [title: string, subtitle: string, action: string]> = {
-  dash: ['Dashboard', 'Live market overview', 'Export day sheet'],
+  dash: ['Dashboard', 'Live market overview', ''],
   users: ['Users & access', 'Invite-only platform. A user can hold both modes.', 'Invite user'],
   listings: ['Listings oversight', 'Sell listings and buy requirements in one table', 'Export Excel'],
   'bulk-listings': ['Add listing', 'Create one listing or import many from the Excel template', ''],
