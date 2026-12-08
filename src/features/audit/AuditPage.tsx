@@ -12,7 +12,7 @@ interface AuditOutletContext {
 }
 
 const LIVE_GRID: React.CSSProperties = {
-  gridTemplateColumns: '155px minmax(140px,1fr) minmax(170px,1.2fr) minmax(180px,1.2fr) minmax(190px,1.3fr)',
+  gridTemplateColumns: '155px minmax(140px,1fr) minmax(170px,1.2fr) minmax(150px,1fr) minmax(190px,1.3fr) 100px',
 };
 
 const DEMO_GRID: React.CSSProperties = {
@@ -159,6 +159,44 @@ function LiveAuditPage({ registerPrimaryAction }: AuditOutletContext) {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [page, setPage] = useState(1);
   const exportInProgress = useRef(false);
+  const detailRequestId = useRef(0);
+  const [detailEntry, setDetailEntry] = useState<BackendAuditEntry | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+
+  const closeDetails = useCallback(() => {
+    detailRequestId.current += 1;
+    setDetailEntry(null);
+    setDetailLoading(false);
+    setDetailError(null);
+  }, []);
+
+  useEffect(() => {
+    if (!detailEntry) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeDetails();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [closeDetails, detailEntry]);
+
+  const viewDetails = async (entry: BackendAuditEntry) => {
+    const requestId = detailRequestId.current + 1;
+    detailRequestId.current = requestId;
+    setDetailEntry(entry);
+    setDetailLoading(true);
+    setDetailError(null);
+    try {
+      const fullEntry = await auditLogsApi.getById(entry.id);
+      if (detailRequestId.current === requestId) setDetailEntry(fullEntry);
+    } catch (error: unknown) {
+      if (detailRequestId.current === requestId) {
+        setDetailError(error instanceof ApiError ? error.message : 'Could not load audit details.');
+      }
+    } finally {
+      if (detailRequestId.current === requestId) setDetailLoading(false);
+    }
+  };
 
   useEffect(() => {
     const timeout = window.setTimeout(() => setDebouncedSearch(search.trim()), 250);
@@ -370,16 +408,17 @@ function LiveAuditPage({ registerPrimaryAction }: AuditOutletContext) {
 
       <div className="panel">
         <div className="table-scroll">
-          <div className="grid-head" style={{ ...LIVE_GRID, minWidth: 1050 }}>
+          <div className="grid-head" style={{ ...LIVE_GRID, minWidth: 1150 }}>
             {sortableHeader('TIME', 'createdAt')}
             {sortableHeader('ADMIN', 'admin')}
             {sortableHeader('ACTION', 'action')}
             {sortableHeader('ENTITY', 'entity')}
             {sortableHeader('BEFORE → AFTER', 'summary')}
+            <div>ACTIONS</div>
           </div>
           {loading ? <div className="text-muted" style={{ padding: '18px 16px', fontSize: 13 }}>Loading audit entries…</div> : null}
           {sortedEntries.map((entry) => (
-            <div key={entry.id} className="grid-row" style={{ ...LIVE_GRID, minWidth: 1050 }}>
+            <div key={entry.id} className="grid-row" style={{ ...LIVE_GRID, minWidth: 1150 }}>
               <div className="text-muted" style={{ fontVariantNumeric: 'tabular-nums' }}>{formatDate(entry.createdAt)}</div>
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis' }}>{entry.actor?.name || 'Unknown admin'}</div>
@@ -391,6 +430,16 @@ function LiveAuditPage({ registerPrimaryAction }: AuditOutletContext) {
                 {/* <div className="text-muted" style={{ fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis' }} title={entry.entityId}>{entry.entityId}</div> */}
               </div>
               <div style={{ fontSize: 12 }}><AuditChangeSummary entry={entry} /></div>
+              <div>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ height: 30, padding: '0 12px', fontSize: 12 }}
+                  onClick={() => { void viewDetails(entry); }}
+                >
+                  View
+                </button>
+              </div>
             </div>
           ))}
           {!loading && !listError && entries.length === 0 ? <EmptyState message="No audit entries match these filters." /> : null}
@@ -409,6 +458,88 @@ function LiveAuditPage({ registerPrimaryAction }: AuditOutletContext) {
         ) : null}
       </div>
 
+      {detailEntry ? (
+        <div className="dialog-backdrop" onClick={closeDetails} role="presentation">
+          <div
+            className="dialog-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Audit log details"
+            onClick={(event) => event.stopPropagation()}
+            style={{ width: 760, maxWidth: '100%', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}
+          >
+            <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--color-neutral-200)', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 700, fontSize: 16 }}>Audit log details</div>
+                <div className="text-muted" style={{ fontSize: 12, marginTop: 2 }}>
+                  {detailEntry.action} · {detailEntry.entity}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={closeDetails}
+                aria-label="Close audit log details"
+                title="Close"
+                style={{ width: 30, height: 30, flex: 'none', padding: 0, fontSize: 20, lineHeight: 1 }}
+              >
+                ×
+              </button>
+            </div>
+            <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14, overflowY: 'auto' }}>
+              {detailLoading ? <div className="text-muted">Loading full audit details…</div> : null}
+              {detailError ? <div className="field-error" role="alert">{detailError}</div> : null}
+              <div className="form-2col">
+                <div><strong>Time</strong><div>{formatDate(detailEntry.createdAt)}</div></div>
+                <div><strong>Admin</strong><div>{detailEntry.actor?.name || 'Unknown admin'}</div></div>
+                <div><strong>Admin phone</strong><div>{detailEntry.actor?.phone || '—'}</div></div>
+                <div><strong>Admin ID</strong><div style={{ overflowWrap: 'anywhere' }}>{detailEntry.actorUserId}</div></div>
+                <div><strong>Action</strong><div>{detailEntry.action}</div></div>
+                <div><strong>Entity</strong><div>{detailEntry.entity}</div></div>
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <strong>Entity ID</strong>
+                  <div style={{ overflowWrap: 'anywhere' }}>{detailEntry.entityId}</div>
+                </div>
+              </div>
+              <div>
+                <strong>Changed fields</strong>
+                <div style={{ marginTop: 4 }}>
+                  {detailEntry.changedFields.length ? detailEntry.changedFields.join(', ') : 'None recorded'}
+                </div>
+              </div>
+              <div className="audit-snapshots">
+                {(['before', 'after'] as const).map((snapshot) => {
+                  const value = detailEntry[snapshot];
+                  return (
+                    <div key={snapshot} style={{ minWidth: 0 }}>
+                      <strong>{snapshot === 'before' ? 'Before' : 'After'}</strong>
+                      <pre style={{
+                        margin: '6px 0 0',
+                        padding: 10,
+                        maxHeight: 260,
+                        overflow: 'auto',
+                        whiteSpace: 'pre-wrap',
+                        overflowWrap: 'anywhere',
+                        border: '1px solid var(--color-neutral-200)',
+                        borderRadius: 6,
+                        background: 'var(--color-neutral-100)',
+                        fontSize: 11,
+                      }}>
+                        {value === undefined ? 'No snapshot recorded' : JSON.stringify(value, null, 2) ?? String(value)}
+                      </pre>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            <div style={{ padding: '12px 20px', borderTop: '1px solid var(--color-neutral-200)', display: 'flex', justifyContent: 'flex-end' }}>
+              <button type="button" className="btn btn-secondary" onClick={closeDetails} style={{ height: 36, padding: '0 16px' }}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </>
   );
 }
