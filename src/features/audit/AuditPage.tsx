@@ -60,7 +60,9 @@ function formatAuditValue(value: unknown, field: string): string {
   if (typeof value === 'number' && ['price', 'priceLow', 'priceHigh'].includes(field)) {
     return `₹${value.toLocaleString('en-IN')}`;
   }
-  if (field === 'bags') return `${value} bags`;
+  if (typeof value === 'number' && ['bags', 'quantityBags'].includes(field)) return `${value} bags`;
+  if (typeof value === 'number' && field === 'weightKg') return `${value} kg`;
+  if (typeof value === 'number' && field === 'paymentTerms') return `${value} days`;
   if (field === 'status') {
     const statusLabels: Record<string, string> = {
       active: 'Active',
@@ -75,6 +77,29 @@ function formatAuditValue(value: unknown, field: string): string {
   if (field === 'commissionType' && value === 'per_bag') return 'per bag';
   if (typeof value === 'object') return JSON.stringify(value);
   return String(value);
+}
+
+function auditFieldChanges(entry: BackendAuditEntry) {
+  const before = snapshotRecord(entry.before);
+  const after = snapshotRecord(entry.after);
+  const fields = entry.changedFields.length
+    ? entry.changedFields
+    : [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])]
+      .filter((field) => JSON.stringify(before?.[field]) !== JSON.stringify(after?.[field]));
+
+  if (!before && !after && (entry.before !== undefined || entry.after !== undefined)) {
+    return [{
+      field: 'Value',
+      before: entry.before === undefined ? 'Not recorded' : formatAuditValue(entry.before, ''),
+      after: entry.after === undefined ? 'Not recorded' : formatAuditValue(entry.after, ''),
+    }];
+  }
+
+  return fields.map((field) => ({
+    field: field.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' '),
+    before: before && field in before ? formatAuditValue(before[field], field) : 'Not present',
+    after: after && field in after ? formatAuditValue(after[field], field) : 'Not present',
+  }));
 }
 
 function auditSummary(entry: BackendAuditEntry): { before: string; after: string } {
@@ -163,6 +188,10 @@ function LiveAuditPage({ registerPrimaryAction }: AuditOutletContext) {
   const [detailEntry, setDetailEntry] = useState<BackendAuditEntry | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const detailChanges = detailEntry ? auditFieldChanges(detailEntry) : [];
+  const detailEntityIdLabel = detailEntry?.entity.toLowerCase().includes('listing')
+    ? 'Listing ID'
+    : `${detailEntry?.entity ?? 'Entity'} ID`;
 
   const closeDetails = useCallback(() => {
     detailRequestId.current += 1;
@@ -497,40 +526,81 @@ function LiveAuditPage({ registerPrimaryAction }: AuditOutletContext) {
                 <div><strong>Action</strong><div>{detailEntry.action}</div></div>
                 <div><strong>Entity</strong><div>{detailEntry.entity}</div></div>
                 <div style={{ gridColumn: '1 / -1' }}>
-                  <strong>Entity ID</strong>
+                  <strong>{detailEntityIdLabel}</strong>
                   <div style={{ overflowWrap: 'anywhere' }}>{detailEntry.entityId}</div>
                 </div>
               </div>
               <div>
-                <strong>Changed fields</strong>
-                <div style={{ marginTop: 4 }}>
-                  {detailEntry.changedFields.length ? detailEntry.changedFields.join(', ') : 'None recorded'}
+                <strong>Changed details</strong>
+                {detailChanges.length ? (
+                  <div style={{ marginTop: 6, overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+                      <thead>
+                        <tr>
+                          {['Field', 'Previous value', 'Updated value'].map((heading) => (
+                            <th
+                              key={heading}
+                              scope="col"
+                              style={{
+                                padding: '8px 10px',
+                                textAlign: 'left',
+                                borderBottom: '1px solid var(--color-neutral-300)',
+                                background: 'var(--color-neutral-100)',
+                              }}
+                            >
+                              {heading}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {detailChanges.map((change) => (
+                          <tr key={change.field}>
+                            <th scope="row" style={{ padding: '8px 10px', textAlign: 'left', verticalAlign: 'top', borderBottom: '1px solid var(--color-neutral-200)' }}>
+                              {change.field}
+                            </th>
+                            <td style={{ padding: '8px 10px', verticalAlign: 'top', overflowWrap: 'anywhere', borderBottom: '1px solid var(--color-neutral-200)' }}>
+                              {change.before}
+                            </td>
+                            <td style={{ padding: '8px 10px', verticalAlign: 'top', overflowWrap: 'anywhere', borderBottom: '1px solid var(--color-neutral-200)' }}>
+                              {change.after}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="text-muted" style={{ marginTop: 4 }}>No field-level changes were recorded.</div>
+                )}
+              </div>
+              <details>
+                <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Full before/after snapshots</summary>
+                <div className="audit-snapshots" style={{ marginTop: 8 }}>
+                  {(['before', 'after'] as const).map((snapshot) => {
+                    const value = detailEntry[snapshot];
+                    return (
+                      <div key={snapshot} style={{ minWidth: 0 }}>
+                        <strong>{snapshot === 'before' ? 'Before' : 'After'}</strong>
+                        <pre style={{
+                          margin: '6px 0 0',
+                          padding: 10,
+                          maxHeight: 260,
+                          overflow: 'auto',
+                          whiteSpace: 'pre-wrap',
+                          overflowWrap: 'anywhere',
+                          border: '1px solid var(--color-neutral-200)',
+                          borderRadius: 6,
+                          background: 'var(--color-neutral-100)',
+                          fontSize: 11,
+                        }}>
+                          {value === undefined ? 'No snapshot recorded' : JSON.stringify(value, null, 2) ?? String(value)}
+                        </pre>
+                      </div>
+                    );
+                  })}
                 </div>
-              </div>
-              <div className="audit-snapshots">
-                {(['before', 'after'] as const).map((snapshot) => {
-                  const value = detailEntry[snapshot];
-                  return (
-                    <div key={snapshot} style={{ minWidth: 0 }}>
-                      <strong>{snapshot === 'before' ? 'Before' : 'After'}</strong>
-                      <pre style={{
-                        margin: '6px 0 0',
-                        padding: 10,
-                        maxHeight: 260,
-                        overflow: 'auto',
-                        whiteSpace: 'pre-wrap',
-                        overflowWrap: 'anywhere',
-                        border: '1px solid var(--color-neutral-200)',
-                        borderRadius: 6,
-                        background: 'var(--color-neutral-100)',
-                        fontSize: 11,
-                      }}>
-                        {value === undefined ? 'No snapshot recorded' : JSON.stringify(value, null, 2) ?? String(value)}
-                      </pre>
-                    </div>
-                  );
-                })}
-              </div>
+              </details>
             </div>
             <div style={{ padding: '12px 20px', borderTop: '1px solid var(--color-neutral-200)', display: 'flex', justifyContent: 'flex-end' }}>
               <button type="button" className="btn btn-secondary" onClick={closeDetails} style={{ height: 36, padding: '0 16px' }}>
